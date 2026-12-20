@@ -10,12 +10,18 @@ var volumen := 1.0  # lo elige el jugador con la ruedita (0..1)
 
 
 func _ready() -> void:
+	# Limitador en la salida: pluck + cachetazo + música juntos no saturan.
+	if AudioServer.get_bus_effect_count(0) == 0:
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = -0.5
+		AudioServer.add_bus_effect(0, lim)
 	_add("pac", _pac())
 	_add("raspon", _raspon())
 	# PERFECTO: snap brillante + pluck de sinte (3 capas según la racha), de musica.gd.
 	_add("snap", _wav(Musica.snap(RandomNumberGenerator.new())))
 	for capa in 3:
 		_add("pluck%d" % capa, _wav(Musica.pluck(capa)))
+	_add("pluck_golpe", _wav(Musica.pluck(3)))  # acento del cachetazo
 	_add("aire", _whoosh())
 	_add("caida", _fall())
 	_add("boing", _boing())

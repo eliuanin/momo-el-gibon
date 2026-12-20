@@ -108,7 +108,7 @@ Referencia visual: `momo_aviso_hojas.png`.
 
 ### Eventos y cocodrilo (19/12, ya en el juego)
 - Cocodrilo: sale de un charco; si no lo cacheteás te come (fin de la partida). Desde 80 m, 15 % de los bichos.
-- Tormenta tropical: lluvia, relámpagos, ventana de toque 25 % más chica.
+- Tormenta tropical: lluvia, relámpagos, ventana de toque 35 % más chica (ver "Pack unificado").
 - Apagón de luciérnagas: todo oscuro, se ilumina en cada pulso.
 - Primer evento a los 120 m; después cada 150 a 260 m; cada uno dura 22 ramas.
 
@@ -214,7 +214,7 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 ## Etapa 1: "casi" y racha frenética
 
 **Ventanas de agarre** (± desde el pulso): PERFECTO 60 ms, BIEN 140 ms, CASI 220 ms
-(con tormenta todas × 0,75).
+(con tormenta todas × 0,65).
 
 - **CASI** (141–220 ms, del lado correcto): Momo agarra la rama igual, pero se corta la
   racha. Dice "¡TEMPRANO!" o "¡TARDE!", suena un raspón y la música se apaga 0,3 s
@@ -251,3 +251,25 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 
 - Los puntos y metros van sobre un cartel de madera roto con una liana.
 - El modo práctica (`--autoplay`, Momo juega solo) no guarda récord.
+
+## Pack unificado: brillito, cachetazo, tormenta y estampida (20/12)
+
+- **Brillito del PERFECTO:** en el punto de agarre aparece un anillo dorado/blanco que se
+  expande en 0,15 s, con 4 a 6 chispitas de píxel. Con racha 5 es más grande y con
+  racha 10 o más se vuelve naranja.
+- **Cachetazo:** el "¡PLAC!" suena más adelante y seco (+5 dB), y se le suma un golpe
+  corto afinado al acorde que suena (timbre hermano del pluck del perfecto), para que
+  "pac → ¡PLAC! → pac" sea una frase. Un limitador en el bus Master evita que sature
+  en racha 10+.
+- **Tormenta:** ventana de toque × 0,65 (35 % más chica). Lluvia inclinada por el viento,
+  hojas que cruzan la pantalla, salpicadura de gotas al agarrar una rama mojada.
+  El relámpago espera al próximo pulso de la música, hace un fogonazo de 2 cuadros y el
+  trueno sacude la cámara suave.
+- **Estampida de Monos (evento nuevo):** sale con la misma chance que tormenta y apagón.
+  2 ramas antes avisa con aullidos lejanos paneados, una risotada, "¿Qué es ese
+  ruido...?" y niebla ámbar suave. Dura 18 ramas: BPM × 1,2 (transición de 0,6 s, tope
+  185), sin animales ni cocodrilos, gritos de monos variados (chiflido, grito,
+  risotada) a los costados cada 3–4 ramas, percusión reforzada (redoblante y bongó),
+  FOV +5 y líneas de velocidad. Cartel "¡ESTAMPIDA! ¡A CORRER!" al empezar y
+  "¡TE ESCAPASTE! +200 pts" al terminar. Los carteles de evento no se pisan con un
+  PERFECTO o BIEN durante 1,2 s.

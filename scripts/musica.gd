@@ -61,6 +61,7 @@ var _eco_capa := 0
 var _eco_vol := 0.0
 var _eco_fb := 0.45
 var _aullido_lado := 1.0
+var estampida := false  # main.gd: en la estampida se refuerza la percusión
 var _filtro := 0.0  # 1 = música apagada (pasa-bajos) por un agarre "casi"; baja sola
 var _lp := Vector2.ZERO
 
@@ -206,6 +207,7 @@ func nota_perfecto(n: int) -> int:
 	return tonos[ARPEGIO[(n - 1) % ARPEGIO.size()]]
 
 
+## Capa 3 (en pluck): versión percusiva y explosiva para el acento del cachetazo.
 ## Capa del pluck según la racha: 0 limpio, 1 más brillante, 2 doble y gordo.
 static func capa_perfecto(racha: int) -> int:
 	return 2 if racha >= 10 else (1 if racha >= 5 else 0)
@@ -273,6 +275,15 @@ func _disparar(paso: int) -> void:
 			_aullido_lado = -_aullido_lado
 			_tocar("aullido_%d" % _rng.randi_range(0, 1), 0.22, 0.6 * _aullido_lado)
 
+	# --- Estampida: redoble en corcheas y bongós todo el tiempo ---
+	if estampida:
+		if sub % 2 == 0:
+			_tocar("redoble", 0.16 if sub == 0 else 0.1, _rng.randf_range(-0.3, 0.3))
+		if not n1 and sub == 3:
+			_tocar("bongo_agudo", 0.22, 0.45)
+		if not n1 and sub == 1:
+			_tocar("bongo_grave", 0.24, -0.45)
+
 	# --- Racha de 10: modo tenso ---
 	if n2:
 		# Hoover en el primer tiempo de cada compás.
@@ -337,6 +348,8 @@ func _armar_muestras() -> void:
 	_muestras["hojas"] = _hojas()
 	_muestras["zumbido"] = _zumbido()
 	_muestras["grunido"] = _grunido()
+	_muestras["chiflido"] = _chiflido()
+	_muestras["risotada"] = _risotada()
 	for b in BAJOS:
 		_muestras["bajo_%d" % b] = _bajo(_hz(b))
 		_muestras["bajo_%d" % (b + 12)] = _bajo(_hz(b + 12))
@@ -559,19 +572,24 @@ static func pluck(capa: int) -> PackedFloat32Array:
 	var fases := [0.0, 0.0, 0.0]
 	var lp := 0.0
 	var lp2 := 0.0
-	var abre: float = [0.18, 0.35, 0.45][capa]
+	var abre: float = [0.18, 0.35, 0.45, 0.6][capa]
+	var caida: float = 16.0 if capa == 3 else 9.0
+	var r := RandomNumberGenerator.new()
+	r.seed = 21
 	for i in b.size():
 		var t := i / RATE
 		fases[0] += 440.0 / RATE
 		fases[1] += 440.0 * 1.008 / RATE
 		fases[2] += 880.0 * 0.996 / RATE
 		var x: float = 2.0 * fposmod(fases[0], 1.0) - 1.0
-		if capa == 2:
+		if capa >= 2:
 			x = (x + (2.0 * fposmod(fases[1], 1.0) - 1.0) + 0.6 * (2.0 * fposmod(fases[2], 1.0) - 1.0)) / 2.2
+		if capa == 3:
+			x += r.randf_range(-1.0, 1.0) * exp(-t * 90.0) * 0.8  # golpe explosivo
 		var corte := 0.02 + abre * exp(-t * 18.0)  # el filtro se cierra: "pluck"
 		lp += corte * (x - lp)
 		lp2 += corte * (lp - lp2)
-		b[i] = lp2 * exp(-t * 9.0) * minf(t * 3000.0, 1.0) * 0.9
+		b[i] = lp2 * exp(-t * caida) * minf(t * 3000.0, 1.0) * 0.9
 	return b
 
 
@@ -588,6 +606,32 @@ static func snap(rng: RandomNumberGenerator) -> PackedFloat32Array:
 		prev2 = prev
 		prev = x
 		b[i] = (agudo * 0.25 + sin(TAU * 3520.0 * t) * 0.35) * exp(-t * 110.0)
+	return b
+
+
+## Chiflido de mono: silbido que sube rápido y vuelve a bajar.
+func _chiflido() -> PackedFloat32Array:
+	var b := _buffer(0.45)
+	var fase := 0.0
+	for i in b.size():
+		var t := i / RATE
+		var u := t / 0.45
+		fase += TAU * (1400.0 + 1300.0 * sin(PI * u)) / RATE
+		b[i] = sin(fase) * sin(PI * u) * 0.5
+	return b
+
+
+## Risotada de mono: "ja-ja-ja-ja" agudo y nasal que baja.
+func _risotada() -> PackedFloat32Array:
+	var b := _buffer(0.6)
+	var fase := 0.0
+	for i in b.size():
+		var t := i / RATE
+		var golpe := fposmod(t, 0.12) / 0.12
+		var hz := lerpf(950.0, 650.0, t / 0.6) * (1.0 + 0.15 * (1.0 - golpe))
+		fase += TAU * hz / RATE
+		var env := sin(PI * minf(golpe * 1.4, 1.0)) * (1.0 - t / 0.6 * 0.5)
+		b[i] = (sin(fase) + 0.4 * sin(fase * 2.0) + 0.2 * sin(fase * 3.0)) * env * 0.4
 	return b
 
 

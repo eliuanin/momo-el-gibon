@@ -47,7 +47,13 @@ const EVENTO_DESDE := 120.0  # metros para el primer evento
 const EVENTO_CADA_MIN := 150.0  # metros entre eventos
 const EVENTO_CADA_MAX := 260.0
 const EVENTO_RAMAS := 22  # cuántas ramas dura cada evento
-const TORMENTA_VENTANA := 0.75  # con lluvia las ramas resbalan: ventana más chica
+const ESTAMPIDA_RAMAS := 18
+const ESTAMPIDA_AVISO := 2  # ramas de aviso antes de que arranque
+const ESTAMPIDA_BPM := 1.2  # +20 % de velocidad
+const ESTAMPIDA_BPM_MAX := 185.0
+const ESTAMPIDA_BONUS := 200.0
+const BRILLO_DURACION := 0.15
+const TORMENTA_VENTANA := 0.65  # con lluvia las ramas resbalan: ventana más chica
 const RACHA_MEDIA := 5  # la música suma bongós y clave
 const RACHA_TENSA := 10  # la música se pone tensa
 const VISTA_ADELANTE := 70.0
@@ -86,7 +92,7 @@ var comido_por: Bicho  # si el cocodrilo se comió a Momo
 var tiempo_comido := 0.0
 var motivo_fin := "¡Momo se cayó!"
 
-enum Evento { NINGUNO, TORMENTA, APAGON }
+enum Evento { NINGUNO, TORMENTA, APAGON, ESTAMPIDA }
 var evento := Evento.NINGUNO
 var evento_visual := Evento.NINGUNO  # sigue hasta que se termina de ir el efecto
 var evento_fin := 0  # en qué agarre termina
@@ -112,6 +118,20 @@ var casi_anterior := false  # el agarre anterior también fue "casi"
 var fov_base := FOV_NORMAL
 var racha_antes := 0
 var lineas := 0.0  # líneas de velocidad en los bordes (racha de 10)
+var brillo_t := 0.0  # brillito del PERFECTO en el punto de agarre
+var brillo_pos := Vector3.ZERO
+var brillo_escala := 1.0
+var salpicadura: CPUParticles3D
+var hojas_viento: CPUParticles3D
+var rayo_pendiente := false  # el relámpago espera al próximo pulso de la música
+var flash_cuadros := 0
+var sacudida := 0.0
+# Estampida de monos
+var estampida_desde := -1  # agarre en que arranca (incluye el aviso)
+var estampida_hasta := -1
+var bpm_mult := 1.0
+var proximo_grito := 0
+var cartel_t := 0.0  # tiempo que un cartel de evento no se deja pisar
 
 var rng := RandomNumberGenerator.new()
 var mundo: Node3D
@@ -348,7 +368,11 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 		musica.perfecto(compas + roundf(duracion * bpm / 60.0), racha, nota, vol)
 		if racha >= RACHA_TENSA:
 			lineas = 1.0  # líneas de velocidad en los bordes
-		_feedback("¡PERFECTO!", Color(1.0, 0.9, 0.3))
+		# Brillito en el punto de agarre (más grande y naranja con racha).
+		brillo_t = BRILLO_DURACION
+		brillo_pos = ramas[actual + 1].pos
+		brillo_escala = 1.6 if racha >= RACHA_TENSA else (1.3 if racha >= RACHA_MEDIA else 1.0)
+		_feedback("¡PERFECTO!", Color(1.0, 0.9, 0.3), 0.6, true)
 		if racha >= RACHA_PALPITO:
 			# ¡Pac! La pantalla late, más fuerte cuanto más larga la racha.
 			palpito = 1.0
@@ -356,13 +380,18 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	else:
 		impulso = 0
 		racha += 1
-		_feedback("BIEN", Color(0.7, 0.9, 1.0))
+		_feedback("BIEN", Color(0.7, 0.9, 1.0), 0.6, true)
 	if not perfecto and not casi:
 		sfx.play("pac")
 	var pos_antes := momo.position
 	var rot_antes := momo.rotation
 	var mano_l_antes := momo.hand_l.global_position
 	var mano_r_antes := momo.hand_r.global_position
+	if evento == Evento.TORMENTA:
+		# Rama mojada: chorro de gotas al agarrar.
+		salpicadura.global_position = ramas[actual + 1].pos
+		salpicadura.restart()
+		salpicadura.emitting = true
 	error_rama_anterior = errores_rama > 0
 	errores_rama = 0
 	compas += roundf(duracion * bpm / 60.0)  # 2 pulsos el primer balanceo, 1 los demás
@@ -374,6 +403,8 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	t -= duracion
 	p0 = 0.0
 	bpm = lerpf(BPM_INICIO, BPM_MAX, clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0))
+	if bpm_mult > 1.0:
+		bpm = minf(bpm * bpm_mult, maxf(ESTAMPIDA_BPM_MAX, bpm))
 	duracion = 60.0 / bpm
 	_generar_adelante()
 	_borrar_atras()
@@ -414,6 +445,8 @@ func _process(delta: float) -> void:
 				_trans_mano_l *= dec
 				_trans_mano_r *= dec
 				agarre_t += delta
+				var mult_obj := ESTAMPIDA_BPM if evento == Evento.ESTAMPIDA else 1.0
+				bpm_mult = move_toward(bpm_mult, mult_obj, (ESTAMPIDA_BPM - 1.0) * delta / 0.6)
 				if casi_t >= 0.0:
 					casi_t += delta
 				_posar_balanceo()
@@ -687,6 +720,7 @@ func _actualizar_musica(delta: float) -> void:
 			intensidad = 2
 		elif racha >= RACHA_MEDIA:
 			intensidad = 1
+	musica.estampida = evento == Evento.ESTAMPIDA
 	musica.actualizar(pulso, seg, intensidad, delta)
 
 
@@ -746,8 +780,20 @@ func ventana_perfecto() -> float:
 
 ## En cada agarre: arranca un evento cuando toca, o termina el que está.
 func _revisar_eventos() -> void:
-	if evento == Evento.NINGUNO and distancia >= proximo_evento_m:
-		evento = Evento.TORMENTA if rng.randf() < 0.5 else Evento.APAGON
+	# Estampida anunciada: arranca después de las ramas de aviso.
+	if evento == Evento.NINGUNO and estampida_desde >= 0 and agarres_total >= estampida_desde + ESTAMPIDA_AVISO:
+		evento = Evento.ESTAMPIDA
+		evento_visual = evento
+		evento_fin = estampida_hasta
+		proximo_grito = agarres_total + 2
+		_feedback("¡ESTAMPIDA!\n¡A CORRER!", Color(1.0, 0.6, 0.25), 2.0)
+		return
+	if evento == Evento.NINGUNO and estampida_desde < 0 and distancia >= proximo_evento_m:
+		var tirada := rng.randf()
+		if tirada < 1.0 / 3.0:
+			_anunciar_estampida()
+			return
+		evento = Evento.TORMENTA if tirada < 2.0 / 3.0 else Evento.APAGON
 		evento_visual = evento
 		evento_fin = agarres_total + EVENTO_RAMAS
 		if evento == Evento.TORMENTA:
@@ -756,9 +802,37 @@ func _revisar_eventos() -> void:
 		else:
 			_feedback("¡APAGÓN DE LUCIÉRNAGAS!\nseguí el ritmo", Color(1.0, 0.95, 0.5), 2.5)
 	elif evento != Evento.NINGUNO and agarres_total >= evento_fin:
+		if evento == Evento.ESTAMPIDA:
+			puntaje += ESTAMPIDA_BONUS
+			estampida_desde = -1
+			estampida_hasta = -1
+			_feedback("¡TE ESCAPASTE!\n+%d pts" % int(ESTAMPIDA_BONUS), Color(1.0, 0.85, 0.3), 2.0)
+		else:
+			_feedback("¡Pasó!", Color(0.8, 1.0, 0.8), 1.2)
 		evento = Evento.NINGUNO
 		proximo_evento_m = distancia + rng.randf_range(EVENTO_CADA_MIN, EVENTO_CADA_MAX)
-		_feedback("¡Pasó!", Color(0.8, 1.0, 0.8), 1.2)
+	if evento == Evento.ESTAMPIDA and agarres_total >= proximo_grito:
+		# Monos gritando a los costados cada 3 o 4 ramas.
+		var gritos := ["aullido_0", "aullido_1", "chiflido", "risotada"]
+		musica.efecto(gritos[rng.randi() % gritos.size()], 0.5, rng.randf_range(0.5, 0.9) * (-1.0 if rng.randf() < 0.5 else 1.0))
+		proximo_grito = agarres_total + rng.randi_range(3, 4)
+
+
+## Estampida: se avisa 2 ramas antes con monos aullando a lo lejos y la niebla
+## ámbar. Durante la estampida no hay bichos (se sacan los que ya estaban).
+func _anunciar_estampida() -> void:
+	estampida_desde = agarres_total
+	estampida_hasta = agarres_total + ESTAMPIDA_AVISO + ESTAMPIDA_RAMAS
+	for i in range(actual + 1, ramas.size()):
+		var g := agarres_total + (i - actual)
+		var b: Bicho = ramas[i].bicho
+		if b != null and g <= estampida_hasta + 1:
+			b.queue_free()
+			ramas[i].bicho = null
+	musica.efecto("aullido_0", 0.35, -0.85)
+	get_tree().create_timer(0.35).timeout.connect(func(): musica.efecto("aullido_1", 0.3, 0.85))
+	get_tree().create_timer(0.7).timeout.connect(func(): musica.efecto("risotada", 0.25, -0.6))
+	_feedback("¿Qué es ese ruido...?", Color(1.0, 0.75, 0.45), 1.5)
 
 
 ## Mezcla la noche normal con el evento: niebla, luz, cielo, lluvia y relámpagos.
@@ -786,15 +860,26 @@ func _actualizar_evento(delta: float) -> void:
 			# Relámpagos cada tanto, con trueno un ratito después.
 			if evento == Evento.TORMENTA:
 				proximo_rayo -= delta
-				if proximo_rayo <= 0.0:
-					rayo_t = 0.3
+				if proximo_rayo <= 0.0 and not rayo_pendiente:
+					rayo_pendiente = true
 					proximo_rayo = rng.randf_range(3.0, 7.0)
-					get_tree().create_timer(rng.randf_range(0.2, 0.6)).timeout.connect(func(): sfx.play("trueno", rng.randf_range(0.85, 1.1)))
+				# El relámpago cae justo en un pulso de la música (acento).
+				if rayo_pendiente and fposmod(pulso, 1.0) < 0.12:
+					rayo_pendiente = false
+					rayo_t = 0.3
+					flash_cuadros = 2
+					get_tree().create_timer(rng.randf_range(0.2, 0.6)).timeout.connect(func():
+						sfx.play("trueno", rng.randf_range(0.85, 1.1))
+						sacudida = 1.0)
 			if rayo_t > 0.0:
 				var f := rayo_t / 0.3 * (0.6 + 0.4 * sin(rayo_t * 80.0))
 				ambiente += 0.9 * f
 				brillo += 1.5 * f
 				niebla = niebla.lerp(Color(0.6, 0.65, 0.8), 0.8 * f)
+		Evento.ESTAMPIDA:
+			# Polvareda ámbar: la niebla se tiñe y la luz se calienta.
+			niebla = niebla.lerp(Color(0.6, 0.33, 0.12), 0.75 * m)
+			luz = luz.lerp(Color(1.0, 0.7, 0.45), 0.4 * m)
 		Evento.APAGON:
 			# Todo oscuro; la selva se ilumina un instante en cada pulso (cada agarre).
 			var p := exp(-fposmod(pulso, 1.0) * 5.0) if estado == Estado.BALANCEO else 0.3
@@ -802,6 +887,9 @@ func _actualizar_evento(delta: float) -> void:
 			luz = luz.lerp(luz * (0.08 + 0.7 * p), m)
 			ambiente = lerpf(amb0, 0.08 + 0.4 * p, m)
 			brillo = lerpf(1.0, 0.15 + 0.4 * p, m)
+	if estampida_desde >= 0 and evento == Evento.NINGUNO:
+		niebla = niebla.lerp(Color(0.6, 0.33, 0.12), 0.35)  # aviso: tinte sutil
+	hojas_viento.emitting = evento == Evento.TORMENTA
 	rayo_t = maxf(rayo_t - delta, 0.0)
 	RenderingServer.global_shader_parameter_set("fog_color", niebla)
 	RenderingServer.global_shader_parameter_set("light_color", luz)
@@ -865,14 +953,56 @@ func _crear_lluvia() -> void:
 	lluvia.local_coords = false
 	lluvia.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 	lluvia.emission_box_extents = Vector3(7.0, 0.2, 5.0)
-	lluvia.direction = Vector3(0.1, -1.0, 0.0)
+	lluvia.direction = Vector3(0.45, -1.0, 0.0)  # viento lateral
 	lluvia.spread = 3.0
+	lluvia.particle_flag_align_y = true  # las gotas se inclinan con el viento
 	lluvia.initial_velocity_min = 14.0
 	lluvia.initial_velocity_max = 18.0
 	lluvia.gravity = Vector3(0, -10, 0)
 	lluvia.position = Vector3(0, 4.0, -7.5)
 	lluvia.emitting = false
 	cam.add_child(lluvia)
+
+	# Hojas que cruzan con el viento.
+	hojas_viento = CPUParticles3D.new()
+	var hoja := QuadMesh.new()
+	hoja.size = Vector2(0.12, 0.07)
+	hojas_viento.mesh = hoja
+	hojas_viento.material_override = PS1.mat(Color(0.3, 0.6, 0.2), "", Vector2.ONE, false, true)
+	hojas_viento.amount = 24
+	hojas_viento.lifetime = 1.6
+	hojas_viento.local_coords = false
+	hojas_viento.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	hojas_viento.emission_box_extents = Vector3(0.5, 2.0, 2.0)
+	hojas_viento.position = Vector3(-7.0, 0.5, -5.5)
+	hojas_viento.direction = Vector3(1.0, -0.15, 0.0)
+	hojas_viento.spread = 12.0
+	hojas_viento.initial_velocity_min = 6.0
+	hojas_viento.initial_velocity_max = 9.0
+	hojas_viento.gravity = Vector3(0, -1.0, 0)
+	hojas_viento.angular_velocity_min = -400.0
+	hojas_viento.angular_velocity_max = 400.0
+	hojas_viento.emitting = false
+	cam.add_child(hojas_viento)
+
+	# Chorro de gotas al agarrar una rama mojada.
+	salpicadura = CPUParticles3D.new()
+	var gotita := BoxMesh.new()
+	gotita.size = Vector3(0.03, 0.03, 0.03)
+	salpicadura.mesh = gotita
+	salpicadura.material_override = PS1.mat(Color(0.7, 0.82, 1.0), "", Vector2.ONE, false, true)
+	salpicadura.amount = 14
+	salpicadura.lifetime = 0.5
+	salpicadura.one_shot = true
+	salpicadura.explosiveness = 1.0
+	salpicadura.local_coords = false
+	salpicadura.direction = Vector3(0, 1, 0)
+	salpicadura.spread = 70.0
+	salpicadura.initial_velocity_min = 1.5
+	salpicadura.initial_velocity_max = 3.0
+	salpicadura.gravity = Vector3(0, -9.0, 0)
+	salpicadura.emitting = false
+	add_child(salpicadura)
 
 
 ## Estela de chispas que deja Momo cuando está en racha.
@@ -916,12 +1046,19 @@ func _actualizar_racha(delta: float) -> void:
 	# Frenesí: el FOV abre de a poco hasta 81. Al perder la racha vuelve a 75 en 0,4 s.
 	var en_frenesi := estado == Estado.BALANCEO and racha >= RACHA_TENSA
 	var objetivo_fov := FOV_FRENESI if en_frenesi else FOV_NORMAL
-	var vel_fov := 3.0 if objetivo_fov > fov_base else (FOV_FRENESI - FOV_NORMAL) / 0.4
+	if evento == Evento.ESTAMPIDA and estado == Estado.BALANCEO:
+		objetivo_fov += 5.0
+		lineas = maxf(lineas, 0.55)  # líneas de velocidad todo el tiempo
+	var vel_fov := 5.0 if objetivo_fov > fov_base else (FOV_FRENESI - FOV_NORMAL) / 0.4
 	fov_base = move_toward(fov_base, objetivo_fov, vel_fov * delta)
 	cam.fov = fov_base - 9.0 * p
 	lineas = maxf(lineas - delta * 4.0, 0.0)
+	brillo_t = maxf(brillo_t - delta, 0.0)
 	if destello:
 		destello.color = Color(1.0, 0.95, 0.75, 0.22 * p)
+		if flash_cuadros > 0:
+			destello.color = Color(0.9, 0.93, 1.0, 0.7)  # relámpago: flash fuerte 2 cuadros
+			flash_cuadros -= 1
 	var en_racha := estado == Estado.BALANCEO and racha >= RACHA_MEDIA
 	if racha < racha_antes:
 		musica.cortar_eco()  # el eco del perfecto se apaga suave
@@ -970,6 +1107,10 @@ func _actualizar_camara(delta: float) -> void:
 	_cam_z = lerpf(_cam_z, momo.position.z, 1.0 - exp(-8.0 * delta))
 	cam.position = Vector3(0, _cam_y, _cam_z + DISTANCIA_CAMARA)
 	cam.look_at(Vector3(0, _cam_y - BAJADA_MIRADA, _cam_z - 30.0))
+	if sacudida > 0.0:
+		# Trueno: sacudida suave de cámara.
+		cam.position += Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), 0) * 0.06 * sacudida
+		sacudida = maxf(sacudida - delta * 2.5, 0.0)
 	_actualizar_racha(delta)
 
 
@@ -1067,6 +1208,9 @@ func multiplicador() -> int:
 func _quizas_bicho(rama: Dictionary) -> void:
 	if ramas.size() < BICHOS_DESDE_RAMA or ramas[-1].bicho != null:
 		return
+	var g := agarres_total + (ramas.size() - actual)  # en qué agarre se llega a esta rama
+	if estampida_desde >= 0 and g <= estampida_hasta + 1:
+		return  # en la estampida no hay bichos
 	var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
 	if rng.randf() > lerpf(BICHO_PROB_INICIO, BICHO_PROB_MAX, dif):
 		return
@@ -1163,7 +1307,10 @@ func _cachetazo(lado: int) -> void:
 		b.golpear()
 		combo += 1
 		perdidos_seguidos = 0
-		sfx.play("plac", 1.0 + 0.04 * mini(combo, 15))
+		sfx.play("plac", 1.0 + 0.04 * mini(combo, 15), 5.0)  # al frente, con pegada
+		# Acento afinado al acorde, hermano del pluck del PERFECTO: sigue la frase.
+		var nota := musica.nota_perfecto(maxi(racha, 1) + 1)
+		sfx.play("pluck_golpe", pow(2.0, (nota - 69) / 12.0), -1.0)
 		get_tree().create_timer(0.12).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10)))
 		var perfecto := absf(c.restante) <= ventana_perfecto()
 		_texto("¡PLAC!" if not perfecto else "¡PLAC! ★", b.punto_golpe() + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.3))
@@ -1426,11 +1573,30 @@ func _dibujar_cartel(c: Control) -> void:
 		borde.append(v + (v - Vector2(42, 19)).normalized() * 1.5)
 	c.draw_colored_polygon(borde, oscura)
 	c.draw_colored_polygon(tabla, madera)
-	# Vetas de la madera.
-	for y in [10, 17, 24, 30]:
-		var largo := 74.0 if y < 25 else 52.0
-		c.draw_line(Vector2(6, y), Vector2(6 + largo, y + (1 if y % 2 == 0 else -1)), oscura, 1.0)
-	c.draw_line(Vector2(5, 6), Vector2(78, 5), clara, 1.0)
+	# Tres tablones de tonos un poco distintos, separados por juntas oscuras.
+	var tonos := [Color(0.5, 0.31, 0.15), Color(0.44, 0.27, 0.13), Color(0.49, 0.3, 0.16)]
+	var juntas := [3, 13, 24, 36]
+	for k in 3:
+		var y0: int = juntas[k] + 1
+		var y1: int = juntas[k + 1]
+		var ancho := 79 if k < 2 else 56
+		c.draw_rect(Rect2(4, y0, ancho, y1 - y0), tonos[k])
+		c.draw_line(Vector2(4, y0), Vector2(4 + ancho, y0), clara, 1.0)  # canto con luz
+		# Vetas cortas y nudos en cada tablón.
+		var r := RandomNumberGenerator.new()
+		r.seed = 31 + k
+		for v in 5:
+			var vx := r.randf_range(6, ancho - 10)
+			var vy := r.randf_range(y0 + 2, y1 - 2)
+			c.draw_line(Vector2(vx, vy).floor(), Vector2(vx + r.randf_range(8, 18), vy + r.randf_range(-1, 1)).floor(), oscura * Color(1, 1, 1, 0.7), 1.0)
+		var nudo := Vector2(r.randf_range(20, ancho - 6), (y0 + y1) / 2.0).floor()
+		c.draw_rect(Rect2(nudo, Vector2(3, 2)), oscura)
+		c.draw_rect(Rect2(nudo + Vector2(-1, 0), Vector2(1, 2)), clara)
+	for y in [13, 24]:
+		c.draw_line(Vector2(3, y), Vector2(81, y + (1 if y == 24 else 0)), oscura, 2.0)
+	# Grietas de la madera.
+	c.draw_polyline(PackedVector2Array([Vector2(30, 14), Vector2(34, 18), Vector2(33, 21)]), oscura, 1.0)
+	c.draw_polyline(PackedVector2Array([Vector2(48, 36), Vector2(50, 31), Vector2(47, 28)]), oscura, 1.0)
 	# Grieta de la rotura.
 	c.draw_polyline(PackedVector2Array([Vector2(71, 33), Vector2(68, 27), Vector2(72, 22), Vector2(69, 16)]), oscura, 1.0)
 	# Clavos.
@@ -1466,7 +1632,11 @@ func _label(pos: Vector2, align: HorizontalAlignment, size: int) -> Label:
 	return l
 
 
-func _feedback(texto: String, color: Color, dur := 0.6) -> void:
+## Los carteles largos (eventos) no se pisan con un PERFECTO/BIEN durante 1,2 s.
+func _feedback(texto: String, color: Color, dur := 0.6, menor := false) -> void:
+	if menor and cartel_t > 0.0:
+		return
+	cartel_t = 1.2 if dur >= 1.5 else 0.0
 	lbl_feedback.text = texto
 	lbl_feedback.modulate = color
 	feedback_t = dur
@@ -1481,8 +1651,25 @@ func _actualizar_hud(delta: float) -> void:
 	textos = textos.filter(func(tx): return tx.t > 0.0)
 	lbl_racha.text = ("Racha %d" % racha) if racha > 1 else ""
 	feedback_t = maxf(feedback_t - delta, 0.0)
+	cartel_t = maxf(cartel_t - delta, 0.0)
 	lbl_feedback.modulate.a = clampf(feedback_t / 0.3, 0.0, 1.0)
 	hud.queue_redraw()
+
+
+## Brillito del PERFECTO: anillo que se abre rápido y chispitas pixeladas hacia afuera.
+func _dibujar_brillito() -> void:
+	var k := 1.0 - brillo_t / BRILLO_DURACION
+	var c := cam.unproject_position(brillo_pos).floor()
+	var col := Color(1.0, 0.92, 0.45).lerp(Color(1.0, 0.55, 0.15), (brillo_escala - 1.0) / 0.6)
+	col.a = 1.0 - k
+	var e := brillo_escala
+	hud.draw_arc(c, lerpf(3.0, 13.0 * e, k), 0.0, TAU, 14, Color(1, 1, 1, col.a), 2.0)
+	hud.draw_arc(c, lerpf(2.0, 10.0 * e, k), 0.0, TAU, 12, col, 1.0)
+	var n := 6 if e > 1.0 else 5
+	for i in n:
+		var dir := Vector2.from_angle(TAU * i / n + 0.4)
+		var pos := (c + dir * lerpf(4.0, 18.0 * e, k)).floor()
+		hud.draw_rect(Rect2(pos, Vector2(2, 2)), col)
 
 
 ## Líneas de velocidad tipo anime/PS1 en los bordes, en cada PERFECTO del frenesí.
@@ -1509,6 +1696,8 @@ func _dibujar_hud() -> void:
 		return
 	if lineas > 0.0:
 		_dibujar_lineas_velocidad()
+	if brillo_t > 0.0 and not cam.is_position_behind(brillo_pos):
+		_dibujar_brillito()
 	_dibujar_anillos_bichos()
 	var prox: Dictionary = ramas[actual + 1]
 	if cam.is_position_behind(prox.pos):
