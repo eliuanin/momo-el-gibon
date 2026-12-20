@@ -393,6 +393,8 @@ func _armar_muestras() -> void:
 	_muestras["zumbido"] = _zumbido()
 	_muestras["grunido"] = _grunido()
 	_muestras["chiflido"] = _chiflido()
+	_muestras["orangutan"] = _orangutan(105.0, 7)
+	_muestras["orangutan_b"] = _orangutan(82.0, 8)
 	_muestras["risotada"] = _risotada()
 	for b in BAJOS:
 		_muestras["bajo_%d" % b] = _bajo(_hz(b))
@@ -739,6 +741,43 @@ func _aullido(f: float) -> PackedFloat32Array:
 			var env := sin(PI * u) * (0.7 + 0.1 * k)
 			v = (sin(fase) + 0.25 * sin(fase * 2.0) + 0.08 * sin(fase * 3.0)) * env
 		b[i] = v * 0.8
+	return b
+
+
+## Llamado largo de orangután: rugidos graves y ásperos que se aceleran y suben,
+## y terminan en un bramido largo. Distorsionado para que suene violento.
+func _orangutan(f: float, semilla: int) -> PackedFloat32Array:
+	var b := _buffer(1.35)
+	var r := RandomNumberGenerator.new()
+	r.seed = semilla
+	var inicios := [0.0, 0.2, 0.37, 0.52, 0.65, 0.77, 0.88]
+	var largos := [0.17, 0.15, 0.13, 0.11, 0.1, 0.09, 0.45]
+	var fase := 0.0
+	var y1 := 0.0
+	var y2 := 0.0
+	for i in b.size():
+		var t := i / RATE
+		var x := 0.0
+		var fc := 500.0
+		for k in inicios.size():
+			var tt: float = t - inicios[k]
+			if tt < 0.0 or tt > largos[k]:
+				continue
+			var u: float = tt / largos[k]
+			var hz := f * (1.0 + 0.11 * k) * lerpf(0.8, 1.2, sqrt(u))
+			fase += hz / RATE
+			var env := minf(u * 8.0, 1.0) * pow(1.0 - u, 0.6 if k < 6 else 1.2)
+			var sierra := 2.0 * fposmod(fase, 1.0) - 1.0
+			var aspero := 0.6 + 0.4 * sin(TAU * 31.0 * t)  # garganta que vibra
+			x = (sierra * aspero + r.randf_range(-1.0, 1.0) * 0.45) * env * (0.75 + 0.05 * k)
+			fc = lerpf(450.0, 950.0, u) + 60.0 * k  # la boca se abre: "uo-AAH"
+		# Formante (resonador de 2 polos) para que suene a boca grande.
+		var rr := 0.93
+		var th := TAU * fc / RATE
+		var y := (1.0 - rr) * 2.2 * x + 2.0 * rr * cos(th) * y1 - rr * rr * y2
+		y2 = y1
+		y1 = y
+		b[i] = tanh((y * 1.6 + x * 0.35) * 2.2) * 0.85
 	return b
 
 

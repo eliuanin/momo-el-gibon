@@ -49,7 +49,8 @@ const EVENTO_CADA_MAX := 260.0
 const EVENTO_RAMAS := 22  # cuántas ramas dura cada evento
 const ESTAMPIDA_RAMAS := 18
 const ESTAMPIDA_AVISO := 2  # ramas de aviso antes de que arranque
-const ESTAMPIDA_BPM := 1.2  # +20 % de velocidad
+const ESTAMPIDA_BPM := 1.3  # +30 % de velocidad
+const ESTAMPIDA_VENTANA := 0.8  # y la ventana de toque 20 % más chica
 const ESTAMPIDA_BPM_MAX := 185.0
 const ESTAMPIDA_BONUS := 200.0
 const BRILLO_DURACION := 0.15
@@ -391,6 +392,8 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	var rot_antes := momo.rotation
 	var mano_l_antes := momo.hand_l.global_position
 	var mano_r_antes := momo.hand_r.global_position
+	if evento == Evento.ESTAMPIDA:
+		sacudida = maxf(sacudida, 0.45)  # la manada hace temblar los árboles
 	if evento == Evento.TORMENTA:
 		# Rama mojada: chorro de gotas al agarrar.
 		salpicadura.global_position = ramas[actual + 1].pos
@@ -771,16 +774,24 @@ func _animar_comido(delta: float) -> void:
 
 # ---------------------------------------------------------------- Eventos
 
+func _factor_ventana() -> float:
+	if evento == Evento.TORMENTA:
+		return TORMENTA_VENTANA
+	if evento == Evento.ESTAMPIDA:
+		return ESTAMPIDA_VENTANA
+	return 1.0
+
+
 func ventana_bien() -> float:
-	return VENTANA_BIEN * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
+	return VENTANA_BIEN * _factor_ventana()
 
 
 func ventana_casi() -> float:
-	return VENTANA_CASI * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
+	return VENTANA_CASI * _factor_ventana()
 
 
 func ventana_perfecto() -> float:
-	return VENTANA_PERFECTO * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
+	return VENTANA_PERFECTO * _factor_ventana()
 
 
 ## En cada agarre: arranca un evento cuando toca, o termina el que está.
@@ -792,8 +803,9 @@ func _revisar_eventos() -> void:
 		evento_fin = estampida_hasta
 		proximo_grito = agarres_total + 2
 		_feedback("¡ESTAMPIDA!\n¡A CORRER!", Color(1.0, 0.6, 0.25), 2.0)
-		musica.efecto("risotada", 0.9, -0.7)
-		musica.efecto("aullido_1", 0.85, 0.7)
+		musica.efecto("orangutan_b", 1.0, -0.7)
+		musica.efecto("orangutan", 0.95, 0.7)
+		sacudida = 1.0
 		return
 	if evento == Evento.NINGUNO and estampida_desde < 0 and distancia >= proximo_evento_m:
 		var tirada := rng.randf()
@@ -822,8 +834,8 @@ func _revisar_eventos() -> void:
 		proximo_evento_m = distancia + rng.randf_range(EVENTO_CADA_MIN, EVENTO_CADA_MAX)
 	if evento == Evento.ESTAMPIDA and agarres_total >= proximo_grito:
 		# Monos gritando a los costados cada 3 o 4 ramas.
-		var gritos := ["aullido_0", "aullido_1", "chiflido", "risotada"]
-		musica.efecto(gritos[rng.randi() % gritos.size()], 0.85, rng.randf_range(0.5, 0.9) * (-1.0 if rng.randf() < 0.5 else 1.0))
+		var gritos := ["orangutan", "orangutan_b", "orangutan", "chiflido", "risotada"]
+		musica.efecto(gritos[rng.randi() % gritos.size()], 1.0, rng.randf_range(0.5, 0.9) * (-1.0 if rng.randf() < 0.5 else 1.0))
 		proximo_grito = agarres_total + rng.randi_range(3, 4)
 
 
@@ -839,10 +851,9 @@ func _anunciar_estampida() -> void:
 			b.queue_free()
 			ramas[i].bicho = null
 	# Aviso bien fuerte: manada de monos de un lado y del otro.
-	musica.efecto("aullido_0", 0.9, -0.85)
-	get_tree().create_timer(0.3).timeout.connect(func(): musica.efecto("aullido_1", 0.9, 0.85))
-	get_tree().create_timer(0.6).timeout.connect(func(): musica.efecto("chiflido", 0.8, -0.6))
-	get_tree().create_timer(0.9).timeout.connect(func(): musica.efecto("risotada", 0.85, 0.6))
+	musica.efecto("orangutan", 1.0, -0.8)
+	get_tree().create_timer(0.5).timeout.connect(func(): musica.efecto("orangutan_b", 1.0, 0.8))
+	get_tree().create_timer(1.1).timeout.connect(func(): musica.efecto("chiflido", 0.8, -0.6))
 	_feedback("¡SE VIENE UNA\nESTAMPIDA DE MONOS!", Color(1.0, 0.65, 0.25), 2.0)
 
 
@@ -1469,36 +1480,36 @@ const COCO_ROJO := Color(1.0, 0.25, 0.2)  # #FF4033
 const COCO_AMARILLO := Color(0.98, 0.82, 0.2)  # #FAD133
 
 
-## Alerta del cocodrilo sin texto: mandíbula con dientes en zigzag y un "!" en el
-## medio, que late suave. Siempre una sola (la del cocodrilo más cercano).
+## Cartel "¡COCO!" de peligro: caja negra con borde amarillo, dientes en zigzag
+## arriba y abajo (una mandíbula), texto que alterna verde/rojo, tiembla y late.
 func _dibujar_cartel_coco(fuente: Font, c: Vector2) -> void:
 	var ms := Time.get_ticks_msec()
-	var late := 0.5 + 0.5 * sin(ms / 90.0)
-	var ancho := 32.0 + 3.0 * late
-	var alto := 20.0
+	var late := 0.5 + 0.5 * sin(ms / 55.0)
+	c += Vector2(sin(ms / 23.0), cos(ms / 31.0)) * 1.2  # temblor leve
+	c.x = clampf(c.x, 30.0, 290.0)
+	c.y = clampf(c.y, 22.0, 220.0)
+	var ancho := 46.0 + 4.0 * late
+	var alto := 15.0
 	var caja := Rect2(c - Vector2(ancho, alto) * 0.5, Vector2(ancho, alto))
 	hud.draw_rect(caja.grow(2.0), Color(0.02, 0.02, 0.02))
-	hud.draw_rect(caja, Color(0.35, 0.02, 0.02))  # boca roja oscura
+	hud.draw_rect(caja, Color(0.08, 0.05, 0.03))
 	hud.draw_rect(caja, COCO_AMARILLO, false, 1.0)
-	var n := 4
+	# Mandíbula: dientes blancos que muerden hacia el cartel, arriba y abajo.
+	var n := 6
 	var paso := caja.size.x / n
-	var diente := 5.0 + 2.0 * late
+	var diente := 4.0 + 2.0 * late
 	for k in n:
 		var x0 := caja.position.x + paso * k
-		# Dientes que muerden hacia adentro, arriba y abajo.
-		var arriba := PackedVector2Array([Vector2(x0, caja.position.y), Vector2(x0 + paso, caja.position.y), Vector2(x0 + paso * 0.5, caja.position.y + diente * 0.5)])
-		var abajo := PackedVector2Array([Vector2(x0, caja.end.y), Vector2(x0 + paso, caja.end.y), Vector2(x0 + paso * 0.5, caja.end.y - diente * 0.5)])
-		if k == 1 or k == 2:
-			continue  # el centro queda libre para el "!"
+		var arriba := PackedVector2Array([Vector2(x0, caja.position.y - 2.0), Vector2(x0 + paso, caja.position.y - 2.0), Vector2(x0 + paso * 0.5, caja.position.y - 2.0 - diente)])
+		var abajo := PackedVector2Array([Vector2(x0, caja.end.y + 2.0), Vector2(x0 + paso, caja.end.y + 2.0), Vector2(x0 + paso * 0.5, caja.end.y + 2.0 + diente)])
 		for tri in [arriba, abajo]:
 			hud.draw_colored_polygon(tri, Color(0.97, 0.95, 0.85))
-	# Mandíbula verde por fuera.
-	hud.draw_rect(Rect2(caja.position - Vector2(3, 5), Vector2(caja.size.x + 6, 3)), COCO_VERDE)
-	hud.draw_rect(Rect2(Vector2(caja.position.x - 3, caja.end.y + 2), Vector2(caja.size.x + 6, 3)), COCO_VERDE)
-	var tam := 15 + int(late * 2.0)
-	var tp := Vector2(c.x - 3.0, c.y + 6.0)
-	hud.draw_string_outline(fuente, tp, "!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
-	hud.draw_string(fuente, tp, "!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, COCO_AMARILLO)
+			hud.draw_polyline(PackedVector2Array([tri[0], tri[2], tri[1]]), Color(0.02, 0.02, 0.02), 1.0)
+	var col := COCO_VERDE if (ms / 120) % 2 == 0 else COCO_ROJO
+	var tam := 10 + int(late * 1.5)
+	var tp := Vector2(c.x - 18.0, c.y + 4.0)
+	hud.draw_string_outline(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
+	hud.draw_string(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col)
 
 
 ## Brillo rojo abajo, del lado del charco por donde sale el cocodrilo.

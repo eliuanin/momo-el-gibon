@@ -317,3 +317,14 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 - **Estampida:** el primer evento de cada partida (a los 120 m) es siempre la estampida;
   después sale con 1/3 de chance. Aviso "¡SE VIENE UNA ESTAMPIDA DE MONOS!" con 4 gritos
   fuertes paneados, y los gritos durante el evento suenan mucho más fuerte.
+
+## Ajustes: cartel del coco, orangutanes y estampida más difícil (20/12)
+
+- Volvió el cartel "¡COCO!" con texto (caja negra, borde amarillo, dientes en zigzag,
+  texto verde/rojo que tiembla), abajo del lado del charco. El anillo sigue verde con
+  borde rojo y el gruñido es corto.
+- Los monos de la estampida ahora son orangutanes: rugidos graves y ásperos que se
+  aceleran y terminan en un bramido, a todo volumen. Suenan dos en el aviso (uno de cada
+  lado), dos al arrancar y cada 3–4 ramas durante el evento.
+- Estampida más difícil: ritmo +30 % (antes +20 %, tope 185 BPM), ventana de toque 20 %
+  más chica, y la cámara tiembla en cada agarre (la manada sacude los árboles).
