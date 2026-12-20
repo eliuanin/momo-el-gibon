@@ -12,6 +12,10 @@ const BPM_MAX := 160.0
 const METROS_PARA_BPM_MAX := 1200.0
 const VENTANA_PERFECTO := 0.06  # segundos, ± (propuesta de MECANICAS.md)
 const VENTANA_BIEN := 0.14
+const VENTANA_CASI := 0.22  # entre BIEN y esto: agarra igual, pero corta la racha
+const CASI_DURACION := 0.35  # animación de resbalón al agarrar "casi"
+const FOV_NORMAL := 75.0
+const FOV_FRENESI := 81.0  # racha de 10: la cámara abre para dar velocidad
 const IMPULSO_MAX := 5
 
 # --- Geometría del camino ---
@@ -103,6 +107,11 @@ var _trans_rot := Vector3.ZERO
 var _trans_mano_l := Vector3.ZERO
 var _trans_mano_r := Vector3.ZERO
 var agarre_t := 0.0  # tiempo desde el último agarre (rebote)
+var casi_t := -1.0  # tiempo desde el último agarre "casi" (< 0: no hay resbalón)
+var casi_anterior := false  # el agarre anterior también fue "casi"
+var fov_base := FOV_NORMAL
+var racha_antes := 0
+var lineas := 0.0  # líneas de velocidad en los bordes (racha de 10)
 
 var rng := RandomNumberGenerator.new()
 var mundo: Node3D
@@ -281,8 +290,27 @@ func _intentar_agarre(lado: int) -> void:
 	var dt := t - duracion
 	if lado == prox.lado and absf(dt) <= ventana_bien():
 		_agarrar(absf(dt) <= ventana_perfecto())
+	elif lado == prox.lado and absf(dt) <= ventana_casi():
+		_agarrar_casi(dt < 0.0)
 	else:
 		_toque_errado()
+
+
+## Agarre "casi": llegó a la rama pero fuera de tiempo (141–220 ms). No te caés, pero
+## se corta la racha y Momo resbala. Si el agarre anterior también fue "casi", se cae.
+func _agarrar_casi(temprano: bool) -> void:
+	var texto := "¡TEMPRANO!" if temprano else "¡TARDE!"
+	if casi_anterior:
+		_caer(texto)
+		return
+	racha = 0
+	impulso = 0
+	sfx.play("raspon")
+	musica.envion_perdido()
+	_feedback(texto, Color(0.62, 0.74, 0.42))
+	_agarrar(false, true)
+	casi_t = 0.0
+	casi_anterior = true
 
 
 ## Toque antes de tiempo o con la mano equivocada. Para que no se pueda spamear:
@@ -302,13 +330,19 @@ func _toque_errado() -> void:
 		_caer("¡TE APURASTE!")
 
 
-func _agarrar(perfecto: bool) -> void:
-	if perfecto:
+func _agarrar(perfecto: bool, casi := false) -> void:
+	casi_anterior = false
+	casi_t = -1.0
+	if casi:
+		pass  # el resbalón ya cortó la racha y avisó
+	elif perfecto:
 		impulso = mini(impulso + 1, IMPULSO_MAX)
 		racha += 1
 		# Golpe afinado que sube por el acorde de la música con cada perfecto seguido, y la
 		# música lo encadena con un "ta-ka" de tambor hasta el próximo agarre.
-		sfx.play("perfecto", pow(2.0, (musica.nota_perfecto(racha) - 69) / 12.0))
+		sfx.play("perfecto", pow(2.0, (musica.nota_perfecto(racha) - 69) / 12.0), 3.0 if racha >= RACHA_TENSA else 0.0)
+		if racha >= RACHA_TENSA:
+			lineas = 1.0  # líneas de velocidad en los bordes
 		musica.perfecto(compas + roundf(duracion * bpm / 60.0), racha)
 		_feedback("¡PERFECTO!", Color(1.0, 0.9, 0.3))
 		if racha >= RACHA_PALPITO:
@@ -319,7 +353,7 @@ func _agarrar(perfecto: bool) -> void:
 		impulso = 0
 		racha += 1
 		_feedback("BIEN", Color(0.7, 0.9, 1.0))
-	if not perfecto:
+	if not perfecto and not casi:
 		sfx.play("pac")
 	var pos_antes := momo.position
 	var rot_antes := momo.rotation
@@ -366,7 +400,7 @@ func _process(delta: float) -> void:
 			if autoplay and t >= duracion - 0.01:
 				_agarrar(true)
 			_actualizar_bichos()
-			if t > duracion + ventana_bien():
+			if t > duracion + ventana_casi():
 				_caer()
 			else:
 				manotazo = maxf(manotazo - delta, 0.0)
@@ -376,6 +410,8 @@ func _process(delta: float) -> void:
 				_trans_mano_l *= dec
 				_trans_mano_r *= dec
 				agarre_t += delta
+				if casi_t >= 0.0:
+					casi_t += delta
 				_posar_balanceo()
 		Estado.CAYENDO:
 			if comido_por:
@@ -425,10 +461,42 @@ func _posar_balanceo() -> void:
 	# se inclina hacia adelante y las piernas pegan una patadita.
 	var k_ag := clampf(agarre_t / AGARRE_DURACION, 0.0, 1.0)
 	var rebote := sin(PI * k_ag) * (1.0 - k_ag) * 1.6 if agarre_t < AGARRE_DURACION else 0.0
+	var lado_rama: int = ramas[actual].lado
+	var inclina := 0.0  # inclinación extra hacia el costado (resbalón)
+	var piernas := sin(PI * 2.0 * p) * 0.5 + 0.8 * rebote * (1.6 if racha >= RACHA_PALPITO else 1.0)
+	var casco := Vector3.ZERO
+	if casi_t >= 0.0 and casi_t < CASI_DURACION:
+		# Resbalón: se hunde, se tuerce para el otro lado, patalea y el casco casi
+		# se le sale; después un tirón seco para arriba y el casco vuelve rebotando.
+		rebote = 0.0
+		var hundido := 0.0
+		if casi_t < 0.14:
+			var u := casi_t / 0.14
+			hundido = 0.25 * COLGADO * smoothstep(0.0, 1.0, u)
+			inclina = 0.35 * u
+			piernas = sin(u * 2.0 * TAU) * 0.9
+			casco.z = 0.35 * u
+		else:
+			var u := (casi_t - 0.14) / (CASI_DURACION - 0.14)
+			var e := 1.0 - pow(1.0 - u, 3.0)
+			hundido = 0.25 * COLGADO * (1.0 - e) - 0.06 * sin(PI * u)
+			inclina = 0.35 * (1.0 - e)
+			casco.z = 0.35 * exp(-4.0 * u) * cos(3.0 * PI * u) * (1.0 - u)
+		cuerpo.y -= hundido
+		inclina *= -lado_rama
+		casco.z *= -lado_rama
+	elif racha >= RACHA_MEDIA:
+		# Prendido fuego: patadita para atrás al soltar la rama y latigazo del casco.
+		piernas -= 0.9 * sin(PI * clampf(p / 0.3, 0.0, 1.0))
+		casco.x = 0.45 * sin(agarre_t * 22.0) * exp(-agarre_t * 7.0)
 	cuerpo.y -= 0.16 * rebote
 	momo.position = cuerpo + _trans_pos
-	momo.rotation = Vector3(lerpf(0.25, -0.25, p) + 0.25 * rebote, 0, -a.x * 0.25 * sin(PI * p)) + _trans_rot
-	momo.legs.rotation.x = sin(PI * 2.0 * p) * 0.5 + 0.8 * rebote
+	momo.rotation = Vector3(lerpf(0.25, -0.25, p) + 0.25 * rebote, 0, -a.x * 0.25 * sin(PI * p) + inclina) + _trans_rot
+	momo.legs.rotation.x = piernas
+	momo.legs.scale.x = 1.4 if racha >= RACHA_TENSA else 1.0  # frenesí: piernas abiertas
+	momo.helmet.rotation = casco
+	# Frenesí: giro de cadera sobrado, para un lado y para el otro en cada rama.
+	var giro_extra := 0.25 * sin(PI * p) * (1.0 if actual % 2 == 0 else -1.0) if racha >= RACHA_TENSA else 0.0
 
 	var lado_agarrado: int = ramas[actual].lado
 	if ramas[actual + 1].lado == lado_agarrado:
@@ -439,10 +507,10 @@ func _posar_balanceo() -> void:
 		if manotazo > 0.0:
 			mano += Vector3(0.5 * lado_agarrado, 0.3, 0.2) * (manotazo / 0.18)
 		var suelta := momo.shoulder_global(-lado_agarrado) + Vector3(-0.35 * lado_agarrado, -0.9, -0.1)
-		momo.rotation.y = -0.35 * lado_agarrado * sin(PI * p)  # gira un poco hacia la rama
+		momo.rotation.y = -0.35 * lado_agarrado * sin(PI * p) + giro_extra  # gira un poco hacia la rama
 		_manos(mano, suelta, lado_agarrado)
 		return
-	momo.rotation.y = 0.0
+	momo.rotation.y = giro_extra
 
 	# La mano libre se estira hacia la próxima rama a medida que avanza el balanceo.
 	var lado_libre: int = ramas[actual + 1].lado
@@ -662,6 +730,10 @@ func ventana_bien() -> float:
 	return VENTANA_BIEN * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
 
 
+func ventana_casi() -> float:
+	return VENTANA_CASI * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
+
+
 func ventana_perfecto() -> float:
 	return VENTANA_PERFECTO * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
 
@@ -835,12 +907,22 @@ func _actualizar_racha(delta: float) -> void:
 	palpito = maxf(palpito - delta * 6.0, 0.0)
 	var p := palpito * palpito * palpito_fuerza
 	# ¡Pac!: la cámara hace un golpe de zoom y la pantalla destella un toque.
-	cam.fov = 75.0 - 9.0 * p
+	# Frenesí: el FOV abre de a poco hasta 81. Al perder la racha vuelve a 75 en 0,4 s.
+	var en_frenesi := estado == Estado.BALANCEO and racha >= RACHA_TENSA
+	var objetivo_fov := FOV_FRENESI if en_frenesi else FOV_NORMAL
+	var vel_fov := 3.0 if objetivo_fov > fov_base else (FOV_FRENESI - FOV_NORMAL) / 0.4
+	fov_base = move_toward(fov_base, objetivo_fov, vel_fov * delta)
+	cam.fov = fov_base - 9.0 * p
+	lineas = maxf(lineas - delta * 4.0, 0.0)
 	if destello:
 		destello.color = Color(1.0, 0.95, 0.75, 0.22 * p)
 	var en_racha := estado == Estado.BALANCEO and racha >= RACHA_MEDIA
+	if racha_antes >= RACHA_MEDIA and racha < racha_antes:
+		chispas.restart()  # la estela se corta seca
+		lineas = 0.0
+	racha_antes = racha
 	chispas.emitting = en_racha
-	chispas.scale_amount_max = 2.2 if racha >= RACHA_TENSA else 1.4
+	chispas.scale_amount_max = 2.6 if racha >= RACHA_TENSA else 1.9
 	if lbl_racha:
 		var oro := Color(1.0, 0.85, 0.25) if racha >= RACHA_MEDIA else Color.WHITE
 		if racha >= RACHA_TENSA:
@@ -954,7 +1036,13 @@ func _actualizar_escenario(_delta: float) -> void:
 	if not _luciernagas_visibles:
 		return  # escondidas (de día o en el apagón): no hace falta moverlas
 	var s := Time.get_ticks_msec() / 1000.0
+	# Con racha de 5 las luciérnagas laten con cada bombo de la música.
+	var latido := 1.0
+	if estado == Estado.BALANCEO and racha >= RACHA_MEDIA:
+		var golpes := 2.0 if bpm < Musica.BPM_DOBLE_TIEMPO else 1.0
+		latido = 1.0 + 0.9 * exp(-fposmod(pulso * golpes, 1.0) * 6.0)
 	for b in luciernagas:
+		b.scale = Vector3.ONE * latido
 		var base: Vector3 = b.get_meta("base")
 		b.position = base + Vector3(sin(s * 0.7 + base.x) * 0.3, sin(s * 1.3 + base.z) * 0.2, 0)
 
@@ -1342,11 +1430,30 @@ func _actualizar_hud(delta: float) -> void:
 	hud.queue_redraw()
 
 
+## Líneas de velocidad tipo anime/PS1 en los bordes, en cada PERFECTO del frenesí.
+func _dibujar_lineas_velocidad() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = agarres_total
+	var centro := Vector2(160, 120)
+	var col := Color(1.0, 0.97, 0.85, 0.7 * lineas)
+	for i in 18:
+		var ang := TAU * (i + r.randf() * 0.6) / 18.0
+		var dir := Vector2.from_angle(ang)
+		# Punto en el borde de la pantalla en esa dirección.
+		var k := minf(160.0 / maxf(absf(dir.x), 0.001), 120.0 / maxf(absf(dir.y), 0.001))
+		var borde := centro + dir * k
+		var largo := r.randf_range(25.0, 55.0) * (0.6 + 0.4 * lineas)
+		var desde := (borde - dir * largo).floor()
+		hud.draw_line(desde, borde.floor(), col, 2.0 if i % 3 == 0 else 1.0)
+
+
 ## Anillo que se cierra sobre la próxima rama (celeste = izquierda, naranja = derecha).
 func _dibujar_hud() -> void:
 	_dibujar_textos()
 	if estado != Estado.BALANCEO:
 		return
+	if lineas > 0.0:
+		_dibujar_lineas_velocidad()
 	_dibujar_anillos_bichos()
 	var prox: Dictionary = ramas[actual + 1]
 	if cam.is_position_behind(prox.pos):

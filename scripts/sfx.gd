@@ -11,6 +11,7 @@ var volumen := 1.0  # lo elige el jugador con la ruedita (0..1)
 
 func _ready() -> void:
 	_add("pac", _pac())
+	_add("raspon", _raspon())
 	_add("perfecto", _chime())
 	_add("aire", _whoosh())
 	_add("caida", _fall())
@@ -21,11 +22,11 @@ func _ready() -> void:
 	_add("risa", _risa())
 
 
-func play(name: String, pitch := 1.0) -> void:
+func play(name: String, pitch := 1.0, ganancia_db := 0.0) -> void:
 	var p: AudioStreamPlayer = _players.get(name)
 	if p:
 		p.pitch_scale = pitch
-		p.volume_db = linear_to_db(maxf(volumen, 0.0001))
+		p.volume_db = linear_to_db(maxf(volumen, 0.0001)) + ganancia_db
 		p.play()
 
 
@@ -96,6 +97,26 @@ func _chime() -> AudioStreamWAV:
 		var mazo := (r - prev) * exp(-x * 250.0) * 0.35  # golpecito del mazo
 		prev = r
 		s[i] = (barra * 0.6 + mazo) * minf(x * 800.0, 1.0)
+	return _wav(s)
+
+
+## Resbalón: raspón de manos contra la corteza que se apaga, con un tono que cae.
+func _raspon() -> AudioStreamWAV:
+	var n := int(0.22 * RATE)
+	var s := PackedFloat32Array()
+	s.resize(n)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 13
+	var lp := 0.0
+	var fase := 0.0
+	for i in n:
+		var t := float(i) / n
+		var x := float(i) / RATE
+		var corte := lerpf(0.6, 0.05, t)  # el raspón se va oscureciendo
+		lp += corte * (rng.randf_range(-1.0, 1.0) - lp)
+		var crujido: float = 0.6 + 0.4 * signf(sin(TAU * 55.0 * x))  # textura de corteza
+		fase += TAU * lerpf(320.0, 110.0, t) / RATE
+		s[i] = (lp * 1.6 * crujido + sin(fase) * 0.35) * pow(1.0 - t, 1.5) * minf(t * 40.0, 1.0)
 	return _wav(s)
 
 

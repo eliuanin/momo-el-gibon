@@ -58,6 +58,8 @@ var _aviso_hecho := -1  # último cuarto de pulso del juego revisado
 var _cadena_paso := -1000  # paso del último agarre perfecto
 var _cadena_racha := 0
 var _aullido_lado := 1.0
+var _filtro := 0.0  # 1 = música apagada (pasa-bajos) por un agarre "casi"; baja sola
+var _lp := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -79,6 +81,7 @@ func _ready() -> void:
 func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -> void:
 	nivel = move_toward(nivel, float(intensidad), delta * 1.5)
 	volumen = move_toward(volumen, volumen_objetivo, delta * 0.8)
+	_filtro = maxf(_filtro - delta / 0.3, 0.0)
 	_elegir_factor(pulso, 60.0 / seg_pulso)
 	if _gen == null:
 		return
@@ -102,7 +105,10 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 			_paso_hecho += 1
 			_disparar(_paso_hecho)
 		_revisar_avisos(pj)
-		var m := _mezclar() * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
+		var mus := _mezclar()
+		# Pasa-bajos breve cuando perdés el envión (agarre "casi").
+		_lp += (mus - _lp) * lerpf(1.0, 0.06, _filtro)
+		var m := _lp * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
 		salida[j] = Vector2(clampf(m.x, -1.0, 1.0), clampf(m.y, -1.0, 1.0))
 	_gen.push_buffer(salida)
 
@@ -195,6 +201,11 @@ func nota_perfecto(n: int) -> int:
 		return tonos[n - 1]
 	var vaiven := [4, 5, 6, 5]
 	return tonos[vaiven[(n - tonos.size() - 1) % vaiven.size()]]
+
+
+## main.gd avisa un agarre "casi": la música se apaga 0,3 s como si perdieras el envión.
+func envion_perdido() -> void:
+	_filtro = 1.0
 
 
 ## main.gd avisa cada PERFECTO (en el pulso entero `pulso`) con la racha que lleva.

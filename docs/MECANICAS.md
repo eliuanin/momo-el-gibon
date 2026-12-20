@@ -210,3 +210,26 @@ Cocodrilos más seguidos: aparecen desde los 40 m y son el 35 % de los bichos qu
 
 Melodía del perfecto: sigue el acorde que suena en la música (Lam, Fa, Sol, Mim). Sube por
 las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con el fondo.
+
+## Etapa 1: "casi" y racha frenética
+
+**Ventanas de agarre** (± desde el pulso): PERFECTO 60 ms, BIEN 140 ms, CASI 220 ms
+(con tormenta todas × 0,75).
+
+- **CASI** (141–220 ms, del lado correcto): Momo agarra la rama igual, pero se corta la
+  racha. Dice "¡TEMPRANO!" o "¡TARDE!", suena un raspón y la música se apaga 0,3 s
+  (pasa-bajos), como si perdieras el envión. Animación de resbalón (0,35 s): se hunde,
+  se tuerce para el otro lado de la rama, patalea y el casco casi se le sale. Después,
+  un tirón seco para arriba y el casco vuelve rebotando.
+- **Dos CASI seguidos: Momo se cae.**
+- Si no apretás hasta pasados los 220 ms, se cae (antes era a los 140 ms).
+
+**Racha:**
+- **3 (calentando):** pálpito de pantalla y el agarre tiene más rebote de piernas.
+- **5 (prendido fuego):** patadita para atrás al soltar la rama, el casco da un
+  latigazo en cada cambio, la estela de chispas es más grande y las luciérnagas laten
+  con el bombo.
+- **10 (frenesí):** giro de cadera sobrado, piernas abiertas, el FOV abre de 75 a 81
+  de a poco, líneas de velocidad en los bordes en cada PERFECTO y la marimba suena
+  +3 dB.
+- **Al perder una racha de 5 o más:** el FOV vuelve a 75 en 0,4 s y la estela se corta seca.
