@@ -1,0 +1,212 @@
+# Momo: mecánicas de juego
+
+Documentos relacionados: `VISTA_ELEGIDA.md` (cámara y look PS1) y `PERSONAJE_MOMO.md` (personaje). Las láminas están en esta misma carpeta.
+
+## 1. Control: trepar con flechas, cachetear con A/D, por ritmo ("pac, plac, pac")
+Referencia visual: `momo_ritmo.png`.
+
+- **Trepar (agarrar ramas):** flechas **← mano izquierda** (color celeste) y **→ mano derecha** (color naranja). En joystick: LB/RB.
+- **Cachetear:** teclas separadas, **A = bicho de la izquierda** y **D = bicho de la derecha** (anillo rojo con la letra al lado). En joystick: LT/RT. Trepar y cachetear nunca comparten tecla.
+- Al cachetear, Momo usa el brazo que esté libre en ese momento. Gira un poco el cuerpo hacia el lado del bicho (el mismo giro de la sección de dos ramas del mismo lado), así el brazo nunca cruza feo.
+- **Se juega con toques, nunca manteniendo apretado.** Cada toque significa "agarrá la próxima rama con esta mano". Al agarrarla, la otra mano se suelta sola.
+- **El balanceo es automático.** Momo se balancea solo como un péndulo. El jugador solo marca **cuándo** agarrar. Avanzar es alternar ◀ ▶ ◀ ▶ al ritmo.
+
+### ¿Cómo sabe el jugador cuándo tocar?
+Usa dos señales, sin barras ni pistas en pantalla, para que la imagen quede limpia:
+1. **Anillo chico que se cierra** sobre el punto donde se agarra la próxima rama, del color de la mano que corresponde, con el ícono de la tecla al lado. Las ramas se agarran **hacia los costados**, así el anillo nunca tapa el centro de la pantalla ni a Momo. El color del anillo indica **qué mano usar** (siempre la mano libre), no de qué lado está la rama. Cuando el anillo de color toca el círculo blanco, ese es el momento.
+2. **Sonido:** un tic suave por cada balanceo y un "¡PAC!" cuando el agarre es justo. Las ramas están puestas para que los toques caigan en los tiempos de la música.
+
+**Alturas escalonadas:** dos ramas seguidas nunca quedan a la misma altura. La próxima va un poco más arriba o más abajo que la actual (unos 40 a 60 cm, alternando), así desde la cámara de atrás se distingue cuál está adelante y cuál atrás, y no se leen como una sola rama continua.
+
+### Ramas del mismo lado y toques antes de tiempo (cambio del 18/12, ya en el juego)
+- **Las ramas no siempre alternan.** Después de las primeras 6, la próxima puede repetir lado (derecha, derecha), con una chance que sube con la distancia (25 % → 45 %), y nunca más de 3 seguidas del mismo lado.
+- **La tecla es la del lado de la rama:** rama a la derecha = →, aunque se repita. Si se repite, la misma mano suelta la rama al final del balanceo y vuela a agarrar la próxima; la otra cuelga suelta. Esto reemplaza la solución de abajo.
+- **Racha** = agarres seguidos sin errores (Perfecto o Bueno).
+- **Tocar antes de tiempo o con la mano equivocada:** si venías en racha, la primera vez solo te corta la racha. Si no estabas en racha, o ya erraste en este balanceo o en el anterior (dos ramas seguidas), Momo se cae. En la primera rama de la partida solo avisa.
+
+### Dos ramas seguidas del mismo lado (solución anterior, reemplazada)
+- **Problema:** si la rama siguiente está del mismo lado que la mano que está agarrada, la mano libre tendría que cruzar el brazo por delante del cuerpo, y la animación queda fea o se rompe.
+- **Solución elegida:** igual que los gibones de verdad, **Momo gira medio cuerpo en el vuelo entre agarres** (rota sobre el brazo que lo sostiene). Así la **mano libre siempre queda del lado de la rama siguiente** y nunca cruza el brazo por delante.
+- Consecuencias:
+  - Las teclas **siempre alternan** (◀ ▶ ◀ ▶), estén las ramas de un lado o del otro. El anillo muestra en su color qué mano toca.
+  - El giro es parte de la animación del balanceo, no lo controla el jugador. Si dos ramas seguidas caen del mismo lado, la cámara (que va detrás) ve a Momo girar de costado en el aire, lo que además queda lindo.
+  - La excepción de "dos toques con la misma mano" queda solo para la rama que se quiebra (se vuelve a agarrar con la misma mano).
+
+### Calidad del toque: Perfecto, Bueno o Fulero
+Vale para **los agarres y para los cachetazos**. La idea es que tocar justito dé más puntos que pegarle medio fulero.
+
+| Nivel | Ventana (propuesta) | Agarre | Cachetazo |
+|---|---|---|---|
+| **Perfecto** | ±60 ms | Destello en la mano y "¡PERFECTO!". **Bonus de puntos** y **un poco de impulso extra**: el próximo balanceo es más largo. | Destello grande y ¡PLAC! fuerte. **Bonus de puntos** (por ejemplo, x2 para ese animal) y un poquito de impulso. |
+| **Bueno** | ±140 ms | Agarra normal. Puntos normales, sin cambio de impulso. | Cachetazo normal. Suma al combo, sin bonus. |
+| **Fulero** | ±220 ms | **Momo se resbala**: agarra de una mano medio colgando y **pierde impulso**. Sin bonus. | Le pega de refilón: el animal apenas gira. Suma al combo, pero **sin bonus** y Momo pierde un poco de impulso. |
+| **Fallo** | fuera de la ventana | La mano manotea el aire. Si la ventana sigue abierta se puede volver a tocar; si no, cae a una rama de rescate o al piso. | Animal perdido (cuenta para el castigo del combo). |
+
+- Cada nivel tiene su sonido: "¡PAC!" agudo y brillante en Perfecto, "pac" normal en Bueno y un "fsss" de resbalón en Fulero.
+- **Racha de Perfectos:** varios Perfectos seguidos acumulan impulso y dejan volar más lejos en los huecos.
+- Las ventanas se ajustan probando. Con la distancia se pueden achicar un poco.
+
+### Huecos y vuelo
+- Cuando no hay rama al alcance, Momo **vuela solo**: el balanceo anterior lo lanza y se dibuja la parábola prevista.
+- El anillo de la rama de aterrizaje se cierra justo cuando Momo llega: se toca al final del vuelo para agarrarse.
+- Con impulso acumulado (varios Perfectos seguidos), Momo vuela más lejos y puede saltearse ramas: así se recorre más distancia.
+
+### Tempo y dificultad
+- El tempo arranca lento y sube con la distancia (por ejemplo, de 90 a 160 pulsos por minuto).
+- Más adelante aparecen patrones que rompen la alternancia simple: dos toques seguidos con la misma mano (una rama que se quiebra y hay que volver a agarrar), síncopas en los huecos, o ramas que se mueven y corren el momento justo.
+
+### Cachetazo dentro del ritmo
+- **Los bichos pueden salir del lado izquierdo o del derecho**, al azar (la lámina `momo_bestiario.png` muestra los dos casos).
+- **Los animales nunca están en las ramas donde se salta. Siempre están abajo:** en arbustos, tocones, troncos con musgo o el piso del sotobosque.
+- **Aparecen saltando o asomándose hacia arriba justo en el punto más bajo del balanceo,** que es cuando Momo pasa más cerca de ellos.
+- Sobre el animal aparece un **anillo rojo** (a rayas amarillas y negras si es trampa) que se cierra. Se toca **A** si el bicho sale a la izquierda o **D** si sale a la derecha: ¡PLAC! Momo baja el brazo larguísimo, lo cachetea, se ríe y sigue el balanceo sin perder el ritmo.
+- El cachetazo cae siempre **entre dos agarres**: agarre, cachetazo abajo, agarre. Así queda un "pac, plac, pac".
+- Si no tocás el anillo de un animal, cuenta como animal perdido para el combo (ver sección 4).
+
+### Aviso de hojitas (antes de que salga un bicho)
+Referencia visual: `momo_aviso_hojas.png`.
+- Los bichos salen de sorpresa, pero **siempre con aviso**: un rato antes se sacuden las hojitas del arbusto, tocón o tronco **del lado por donde va a salir** (izquierda o derecha). Saltan unas hojas, se ve una rayita de movimiento y suena un "frrsh" de hojas.
+- Eso le dice al jugador qué mano va a tener que usar y le da tiempo de prepararse.
+- **La dificultad sube con la distancia:** el tiempo entre las hojas y el bicho se va achicando. Propuesta para probar:
+  - 0–300 m: unos 1,5 s (casi dos balanceos de aviso),
+  - 300–800 m: unos 1,0 s,
+  - 800–1500 m: unos 0,6 s,
+  - más de 1500 m: unos 0,35 s (casi reflejo).
+- Más adelante también aparecen **avisos dobles** (dos arbustos se mueven a la vez y sale uno solo) y **avisos falsos** (se mueven las hojas y no sale nada, o sale el panal-trampa).
+
+## 2. Nivel infinito por tramos
+- El mundo se genera solo, en **tramos** (chunks) de unos 30 a 50 m que se van encadenando. Cada tramo sale de una plantilla con variaciones al azar: distancia entre ramas, alturas, lianas, huecos y animales.
+- Los tramos que quedan atrás se descargan de memoria.
+- **La dificultad sube con la distancia:**
+  - ramas más separadas y a alturas más irregulares,
+  - ramas que se quiebran o se mueven,
+  - más animales en el camino,
+  - menos ramas "de rescate" bajas.
+- **Escenario:** selva cerrada, todo árboles, con un río en el medio que marca el camino. Nada de ruinas ni construcciones. Los biomas cambian la hora y el clima (noche con luna, atardecer, día con niebla, lluvia), pero siempre es selva densa, con mucho sotobosque para que salgan bichos.
+- **Fin de la partida:** cuando Momo cae al piso de la selva, o cuando recibe un golpe sin casco (ver sección 6).
+
+## 3. Puntaje
+- **Puntaje base = distancia recorrida en metros.**
+- Se suman y se restan puntos por combo (ver sección 4).
+- **Sin coleccionables** (decidido): no hay bananas ni objetos para juntar durante la partida. El puntaje sale solo de la distancia, el timing y los cachetazos.
+
+## 4. Combo de cachetazos
+- En el camino aparecen animales: tucanes, monos ladrones, serpientes colgando, murciélagos de noche, etc.
+- El **cachetazo** se hace tocando cuando se cierra el anillo rojo del animal (ver sección 1).
+- Cada animal cacheteado **suma 1 al combo**. El combo multiplica los puntos de distancia mientras dura (x1, x2, x3…).
+- **Castigo:** si dejás pasar **3 animales seguidos** sin pegarles, perdés puntos (por ejemplo, −50 m equivalentes) y el combo vuelve a cero. El número 3 es una propuesta para balancear probando.
+- **Premio por combo lleno (por ejemplo, 10 seguidos):** aparece una **liana dorada** más adelante. Si la agarrás, te lanza muy lejos de un tirón, con estela dorada y cámara lenta al soltar. Después el combo se reinicia.
+
+### Lo que ya está en el juego (etapa 2, 18/12)
+- Bichos: cálao y loris, en troncos rotos altos a los costados del río. Desde la rama 8, con chance de 30 % a 55 % por rama, nunca dos ramas seguidas.
+- El bicho asoma 3/4 de balanceo antes del cachetazo; el cachetazo es en el punto más bajo del balanceo.
+- Combo: cada 2 bichos seguidos sube el multiplicador en 1 (x1, x2, x3…). Puntaje = metros × multiplicador.
+- **Cachetazo al aire** (sin bicho, o del lado equivocado): corta el combo, para que no se pueda spamear A/D.
+- 3 bichos perdidos seguidos: −50 puntos y combo a cero.
+- Con el aviso de hojas el bicho ya se asoma por el tronco y el anillo arranca ahí (antes salía de golpe, muy en la cara).
+- Panal de abejas (trampa) desde el principio: 1 de cada 4 bichos. Anillo a rayas con "NO" y aviso de zumbido.
+
+### Eventos y cocodrilo (19/12, ya en el juego)
+- Cocodrilo: sale de un charco; si no lo cacheteás te come (fin de la partida). Desde 80 m, 15 % de los bichos.
+- Tormenta tropical: lluvia, relámpagos, ventana de toque 25 % más chica.
+- Apagón de luciérnagas: todo oscuro, se ilumina en cada pulso.
+- Primer evento a los 120 m; después cada 150 a 260 m; cada uno dura 22 ramas.
+
+## 4b. Bestiario (animales del camino)
+Referencia visual: `momo_bestiario.png`, con cada bicho en la vista del juego, cuando aparece y con su reacción. Además, cada bicho tiene su lámina con vista de frente, perfil y espalda: `bicho_calao.png`, `bicho_loris.png`, `bicho_serpiente.png`, `bicho_ardilla.png`, `bicho_dragon.png`, `bicho_orangutan.png`, `bicho_macaco.png` y `bicho_abejas.png`. Todos aparecen **desde abajo** (ver sección 1).
+
+| # | Animal | Cómo aparece | Cachetazo | Regla especial |
+|---|---|---|---|---|
+| 1 | **Cálao** | Sale volando hacia arriba desde las copas bajas. | Gira como trompo y sale volando. | Ninguna: es el animal "básico". |
+| 2 | **Loris perezoso** | Se asoma arriba de un tronco roto, ojos enormes. | Queda con los ojos dando vueltas en espiral. | Fácil: no se mueve. |
+| 3 | **Serpiente arborícola** | Enroscada en la base de un arbusto; se estira hacia arriba como un resorte. | Queda hecha un nudo. | Se estira y se encoge: corre un poco el momento justo. |
+| 4 | **Ardilla voladora** | Salta desde un tocón y planea hacia arriba. | Sale disparada como un frisbee. | Ventana corta: pasa rápido. |
+| 5 | **Dragón volador** | Lagartija chiquita con alas naranjas. Pega un salto desde un tronco con musgo. | Da vueltas panza arriba. | La más difícil de embocar (ventana chica). |
+| 6 | **Orangután** | Parado abajo, estira los brazos hacia arriba. | Al primer golpe se tambalea. Al segundo se ríe a carcajadas con Momo. | **Necesita 2 cachetazos seguidos** (dos anillos rojos). Vale doble para el combo. |
+| 7 | **Macaco ladrón** | Salta desde abajo a manotear el casco. | Sale rodando. | **Si no le pegás, te roba el casco** (como recibir un golpe). |
+| 8 | **Abejas** | Panal en un arbusto, abajo, con abejas alrededor. | Las abejas te persiguen un rato. | **Trampa: no hay que cachetearlo.** Su anillo es distinto (por ejemplo, con rayas amarillas y negras). Si le pegás, perdés el combo. Dejarlo pasar no cuenta como animal perdido. |
+
+- **Aparición por distancia:** al principio cálaos y loris; después serpientes y ardillas; más adelante dragones, macacos, orangutanes y panales.
+- **De noche** se pueden sumar variantes: murciélagos en lugar de cálaos, y luciérnagas como decorado.
+- Todas las reacciones son de dibujo animado: estrellitas, mareo, nada de daño. Momo siempre se ríe.
+
+## 5. Momo se ríe, no se enoja
+- Momo no pega con bronca: **se caga de risa**. Cachetear es un juego para él.
+- **Animaciones:** cachetazo con sonrisa enorme, ojos cerrados de la risa, y una risita en el aire después de cada golpe. Con combos altos se ríe cada vez más fuerte, hasta llegar a la carcajada con la liana dorada.
+- **Sonido:** "¡PLAC!" cómico, cada vez más agudo a medida que sube el combo, más la risa de gibón (los gibones de verdad hacen "uuup-uuup" agudos: sirve como base).
+- Los animales cacheteados salen girando, mareados y con estrellitas, pero sin daño visible. El tono es de dibujo animado.
+
+## 6. Banana-casco
+- Momo arranca la partida con la banana atada en la cabeza.
+- **Si a Momo le pega un animal** (por ejemplo, porque chocó de frente con uno que no cacheteó), la banana sale volando y Momo queda sin casco.
+- Propuesta de regla: **el casco funciona como una vida extra.** Sin casco, el próximo golpe termina la partida. El casco se recupera agarrando una banana-casco que aparece cada tanto en el camino.
+
+## 7. Final de partida: la banana premio
+- Al terminar, Momo recibe **una banana cuyo tamaño depende de la distancia** (y del puntaje). Es la recompensa por la que juega.
+- Escalones propuestos: banana chiquita, normal, grande, gigante, banana dorada y la "banana leyenda" para récords enormes.
+- Pantalla final: Momo abraza la banana, que puede ser más grande que él, y la muestra con orgullo y risa.
+- **Colección de récords:** se guarda cada tamaño de banana conseguido y la mejor distancia, como una vitrina de bananas.
+
+## Puntos abiertos (a definir probando)
+- Cuántos animales seguidos llena el combo (propuesta: 10) y cuántos perdidos activan el castigo (propuesta: 3).
+- Cuántos puntos resta el castigo.
+- Si el combo multiplica los metros o suma puntos aparte.
+- Si se puede recuperar el casco en pleno vuelo.
+- Las ventanas de tiempo para Perfecto, Bueno y Fulero (propuesta: ±60, ±140 y ±220 ms).
+- Si la música se genera según el tempo o se usan temas fijos por bioma.
+
+## Animación del agarre (sin "mini TP")
+
+Al cambiar de rama el cuerpo, la inclinación y las dos manos arrancan desde la pose
+que tenían y se acomodan a la nueva en ~0,15 s (`TRANSICION_VEL`). Así, agarrar
+antes o después del pulso no hace saltar a Momo. Además, cada agarre tiene un
+rebote (`AGARRE_DURACION`): el cuerpo se hunde un poco, se inclina y patea con las piernas.
+
+## Ruedita de sonido
+
+Abajo a la derecha, solo antes de arrancar y al perder (también con Esc). Tiene volumen
+de Música y de Efectos (los avisos para jugar a ciegas van con Efectos) y muestra el
+récord. Se guarda en `user://ajustes.cfg`.
+
+## Racha con energía
+
+- Desde racha 3 (`RACHA_PALPITO`), cada PERFECTO hace latir la pantalla: golpe de zoom
+  y destello, más fuerte cuanto más larga la racha.
+- Desde racha 5 Momo deja una estela de chispas (más grandes desde racha 10).
+- El cartel de racha se pone dorado (5) y naranja (10) y salta en cada pálpito.
+
+## Día y noche
+
+Cada `CICLO_DIA_M` (500 m) da una vuelta: noche hasta ~110 m, amanecer, día de ~210 a
+330 m, atardecer y de nuevo noche. Cambia la niebla, la luz, el cielo (sol en vez de
+luna, sin estrellas) y de día no hay luciérnagas. Los eventos se mezclan encima.
+
+## Sonidos de selva en los perfectos y la racha
+
+- Cada PERFECTO suena con un tambor de selva (tipo djembé) en vez de la campanita. Los
+  golpes siguen una frase (grave, grave, agudo, medio).
+- La música encadena cada perfecto con un "ta-ka" de tambor hasta el próximo agarre.
+  Con racha 5 o más el relleno es más tupido.
+- En racha (5 o más) los bongós suenan más al frente y un mono aúlla cada dos compases,
+  de un lado y del otro (cada compás desde racha 10).
+
+## Cocodrilo: aviso y animación
+
+- Avisa mucho antes que los otros bichos: con al menos 2 s, o 1,6 veces el aviso normal.
+  Tiene anillo verde grueso que titila, cartel "¡COCO!", el texto "¡COCODRILO! D ▶" arriba
+  y un gruñido grave del lado donde está. Si queda fuera de pantalla, el anillo se
+  pega al borde con una flecha.
+- Si te come, Momo queda en la boca con las patas afuera pataleando. El cocodrilo lo
+  mastica sacudiendo la cabeza, lo escupe (¡PTUI!) y Momo cae rebotando como en una
+  caída normal. El cocodrilo vuelve a su charco.
+
+## Sonido del perfecto
+
+Es una marimba de madera afinada, una octava más grave. Cada perfecto seguido toca la nota siguiente del acorde
+seguido (La, Do, Re, Mi, Sol, La...), dos octavas. Arriba de todo va y viene entre las
+notas más altas. Si se corta la racha, vuelve a empezar desde abajo.
+
+Cocodrilos más seguidos: aparecen desde los 40 m y son el 35 % de los bichos que no son panal.
+
+Melodía del perfecto: sigue el acorde que suena en la música (Lam, Fa, Sol, Mim). Sube por
+las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con el fondo.

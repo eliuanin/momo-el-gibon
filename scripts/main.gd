@@ -1,0 +1,1396 @@
+extends Node3D
+## Juego principal: Momo se balancea de rama en rama al ritmo.
+## Control (ver docs/MECANICAS.md): un toque por mano, nunca mantener.
+##   ◀ mano izquierda: ← / A / LB      ▶ mano derecha: → / D / RB
+## Todo el mundo se arma por código para que sea fácil de cambiar desde acá.
+
+enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
+
+# --- Ritmo y dificultad (valores para ir ajustando probando) ---
+const BPM_INICIO := 80.0
+const BPM_MAX := 160.0
+const METROS_PARA_BPM_MAX := 1200.0
+const VENTANA_PERFECTO := 0.06  # segundos, ± (propuesta de MECANICAS.md)
+const VENTANA_BIEN := 0.14
+const IMPULSO_MAX := 5
+
+# --- Geometría del camino ---
+const RAMA_X := 0.85  # las ramas se agarran hacia los costados
+const RAMA_Y := 5.5
+const ESCALON_Y := 0.25  # ± alternado: 50 cm entre ramas seguidas
+const SEPARACION_MIN := 2.2
+const COLGADO := 0.85  # cuánto cuelga el torso debajo de la mano
+const BAJADA := 0.35  # cuánto baja el péndulo en el medio del balanceo
+const RAMAS_ALTERNADAS_AL_INICIO := 6
+const MISMO_LADO_PROB_INICIO := 0.25  # chance de que la rama repita lado
+const MISMO_LADO_PROB_MAX := 0.45
+const MISMO_LADO_MAX := 3  # máximo de ramas seguidas del mismo lado
+# Bichos y cachetazos (etapa 2)
+const BICHOS_DESDE_RAMA := 8  # las primeras ramas no tienen bichos
+const BICHO_PROB_INICIO := 0.3  # chance de bicho en cada rama
+const BICHO_PROB_MAX := 0.55
+const COCO_PROB := 0.35  # chance de cocodrilo (desde COCO_DESDE metros)
+const COCO_DESDE := 40.0
+const TRAMPA_PROB := 0.25  # chance de que el bicho sea un panal de abejas (no cachetear)
+const BICHO_SALIDA := 0.75  # en balanceos: cuánto antes del cachetazo asoma el bicho
+const PERDIDOS_PARA_CASTIGO := 3
+const CASTIGO_PUNTOS := 50.0
+const CACHETE_DURACION := 0.22
+const TRANSICION_VEL := 14.0  # qué tan rápido se acomoda el cuerpo al cambiar de rama (sin saltos)
+const AGARRE_DURACION := 0.28  # rebote del cuerpo al agarrar la rama
+# Eventos que aparecen al avanzar (tormenta y apagón)
+const EVENTO_DESDE := 120.0  # metros para el primer evento
+const EVENTO_CADA_MIN := 150.0  # metros entre eventos
+const EVENTO_CADA_MAX := 260.0
+const EVENTO_RAMAS := 22  # cuántas ramas dura cada evento
+const TORMENTA_VENTANA := 0.75  # con lluvia las ramas resbalan: ventana más chica
+const RACHA_MEDIA := 5  # la música suma bongós y clave
+const RACHA_TENSA := 10  # la música se pone tensa
+const VISTA_ADELANTE := 70.0
+const RACHA_PALPITO := 3  # desde esta racha cada Perfecto hace latir la pantalla
+const CICLO_DIA_M := 500.0  # metros para una vuelta entera noche → día → noche
+const BORRAR_ATRAS := 25.0
+
+var estado := Estado.INICIO
+var ramas: Array[Dictionary] = []  # {pos: Vector3, lado: int, nodo: Node3D}
+var actual := 1  # índice de la rama de la que cuelga Momo
+var t := 0.0  # tiempo dentro del balanceo actual
+var duracion := 0.75
+var p0 := 0.0  # desde qué punto del balanceo arranca (el primero arranca a la mitad)
+var bpm := BPM_INICIO
+var impulso := 0
+var racha := 0  # agarres seguidos sin errores (Perfecto o Bien)
+var errores_rama := 0  # toques antes de tiempo en este balanceo
+var error_rama_anterior := false  # hubo toque antes de tiempo en el balanceo anterior
+var distancia := 0.0
+var puntaje := 0.0
+var mejor := 0.0  # mejor puntaje
+var mejor_distancia := 0.0
+var combo := 0  # bichos cacheteados seguidos
+var perdidos_seguidos := 0
+var cachete_t := 0.0  # animación del cachetazo
+var cachete_obj := Vector3.ZERO
+var cachete_lado := 0
+var textos: Array[Dictionary] = []  # textos que flotan: {texto, pos, t, color}
+var manotazo := 0.0
+var vel_caida := Vector3.ZERO
+var giro_caida := Vector3.ZERO
+var rebotes := 0
+var vel_casco := Vector3.ZERO
+var estrellas_mareo: Node3D
+var comido_por: Bicho  # si el cocodrilo se comió a Momo
+var tiempo_comido := 0.0
+var motivo_fin := "¡Momo se cayó!"
+
+enum Evento { NINGUNO, TORMENTA, APAGON }
+var evento := Evento.NINGUNO
+var evento_visual := Evento.NINGUNO  # sigue hasta que se termina de ir el efecto
+var evento_fin := 0  # en qué agarre termina
+var mezcla_evento := 0.0  # 0 = noche normal, 1 = evento a pleno
+var proximo_evento_m := EVENTO_DESDE
+var agarres_total := 0
+var rayo_t := 0.0
+var proximo_rayo := 2.0
+var lluvia: CPUParticles3D
+var mat_cielo: ShaderMaterial
+var tiempo_fin := 0.0
+var autoplay := false
+var z_inicio := 0.0
+# Transición al cambiar de rama: diferencia entre la pose vieja y la nueva, que se
+# va achicando sola. Así el cuerpo y las manos nunca saltan de golpe ("mini TP").
+var _trans_pos := Vector3.ZERO
+var _trans_rot := Vector3.ZERO
+var _trans_mano_l := Vector3.ZERO
+var _trans_mano_r := Vector3.ZERO
+var agarre_t := 0.0  # tiempo desde el último agarre (rebote)
+
+var rng := RandomNumberGenerator.new()
+var mundo: Node3D
+var momo: Momo
+var cam: Camera3D
+var sfx: Sfx
+var musica: Musica
+var compas := 0.0  # pulso de la música en que arrancó el balanceo actual
+var pulso := 0.0  # pulso de la música (los enteros son los agarres)
+var luciernagas: Array[Node3D] = []
+var _luciernagas_visibles := true
+
+var hud: Control
+var lbl_dist: Label
+var lbl_racha: Label
+var lbl_metros: Label
+var lbl_combo: Label
+var lbl_centro: Label
+var lbl_feedback: Label
+var feedback_t := 0.0
+
+var mat_bicho: ShaderMaterial
+
+# Racha: pálpito de pantalla y estela de chispas.
+var palpito := 0.0  # 1 justo al agarrar Perfecto en racha, baja rápido
+var palpito_fuerza := 0.0
+var chispas: CPUParticles3D
+var destello: ColorRect
+var dia := 0.0  # 0 = noche, 1 = día pleno (para el cielo y las luciérnagas)
+
+# Ruedita de sonido: solo aparece antes de arrancar y cuando perdés.
+var btn_ruedita: Button
+var panel_sonido: PanelContainer
+var slider_musica: HSlider
+var slider_efectos: HSlider
+var lbl_record_panel: Label
+
+
+func _ready() -> void:
+	rng.randomize()
+	autoplay = "--autoplay" in OS.get_cmdline_user_args()
+	_registrar_controles()
+	_cargar_record()
+	_crear_materiales()
+	Selva.crear_materiales()
+
+	mundo = Node3D.new()
+	add_child(mundo)
+	sfx = Sfx.new()
+	add_child(sfx)
+	musica = Musica.new()
+	musica.consulta_avisos = _avisos_en_pulso
+	add_child(musica)
+
+	momo = Momo.new()
+	add_child(momo)
+
+	cam = Camera3D.new()
+	cam.fov = 75.0
+	cam.near = 0.1
+	cam.far = 100.0
+	add_child(cam)
+	var cielo := MeshInstance3D.new()
+	var esfera := SphereMesh.new()
+	esfera.radius = 90.0
+	esfera.height = 180.0
+	esfera.radial_segments = 16
+	esfera.rings = 8
+	cielo.mesh = esfera
+	mat_cielo = ShaderMaterial.new()
+	mat_cielo.shader = preload("res://shaders/sky.gdshader")
+	cielo.material_override = mat_cielo
+	cam.add_child(cielo)
+
+	# Primeras ramas: la 0 queda atrás, Momo arranca colgado de la 1.
+	var z := 2.0
+	for i in 2:
+		_agregar_rama(z)
+		z -= SEPARACION_MIN
+	_generar_adelante()
+
+	_crear_lluvia()
+	_crear_chispas()
+	_crear_hud()
+	_crear_ruedita()
+	_cargar_ajustes()
+	_posar_colgado(0.0)
+	z_inicio = momo.position.z
+	_cam_z = momo.position.z
+	_actualizar_camara(1.0)
+	lbl_centro.text = "MOMO EL GIBÓN\n\nTocá ◀ o ▶ para arrancar\nA / D: cachetazo\n\nRécord: %d puntos (%d m)" % [int(mejor), int(mejor_distancia)]
+	if autoplay:
+		_modo_prueba()
+
+
+func _registrar_controles() -> void:
+	var mapa := {
+		"mano_izq": [KEY_LEFT, JOY_BUTTON_LEFT_SHOULDER],
+		"mano_der": [KEY_RIGHT, JOY_BUTTON_RIGHT_SHOULDER],
+	}
+	# Cachetazos: A / D en el teclado, gatillos LT / RT en el joystick.
+	var cachetes := {"cachete_izq": [KEY_A, JOY_AXIS_TRIGGER_LEFT], "cachete_der": [KEY_D, JOY_AXIS_TRIGGER_RIGHT]}
+	for accion in cachetes:
+		if InputMap.has_action(accion):
+			continue
+		InputMap.add_action(accion, 0.5)
+		var ev := InputEventKey.new()
+		ev.physical_keycode = cachetes[accion][0]
+		InputMap.action_add_event(accion, ev)
+		var ja := InputEventJoypadMotion.new()
+		ja.axis = cachetes[accion][1]
+		ja.axis_value = 1.0
+		InputMap.action_add_event(accion, ja)
+	for accion in mapa:
+		if InputMap.has_action(accion):
+			continue
+		InputMap.add_action(accion)
+		var teclas: Array = mapa[accion]
+		var ev := InputEventKey.new()
+		ev.physical_keycode = teclas[0]
+		InputMap.action_add_event(accion, ev)
+		var jb := InputEventJoypadButton.new()
+		jb.button_index = teclas[1]
+		InputMap.action_add_event(accion, jb)
+
+
+# ---------------------------------------------------------------- Entrada
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		if btn_ruedita.visible:
+			_abrir_sonido(not panel_sonido.visible)
+		return
+	if panel_sonido.visible:
+		return  # con el panel abierto las teclas son para los controles
+	if event.is_action_pressed("mano_izq"):
+		_toque(-1)
+	elif event.is_action_pressed("mano_der"):
+		_toque(1)
+	elif event.is_action_pressed("cachete_izq") and estado == Estado.BALANCEO:
+		_cachetazo(-1)
+	elif event.is_action_pressed("cachete_der") and estado == Estado.BALANCEO:
+		_cachetazo(1)
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER]:
+		_toque(0)
+
+
+func _toque(lado: int) -> void:
+	match estado:
+		Estado.INICIO:
+			_arrancar()
+		Estado.FIN:
+			if tiempo_fin > 0.8:
+				get_tree().reload_current_scene()
+		Estado.BALANCEO:
+			if lado == 0:
+				return
+			_intentar_agarre(lado)
+
+
+func _arrancar() -> void:
+	estado = Estado.BALANCEO
+	_abrir_sonido(false)
+	btn_ruedita.visible = false
+	lbl_centro.text = ""
+	bpm = BPM_INICIO
+	# El primer balanceo dura dos pulsos, para que dé tiempo a ver el anillo.
+	p0 = 0.5
+	duracion = 2.0 * 60.0 / bpm
+	compas = ceilf(pulso)  # el primer agarre cae 2 pulsos después, en tiempo
+	t = 0.0
+
+
+func _intentar_agarre(lado: int) -> void:
+	var prox := ramas[actual + 1]
+	var dt := t - duracion
+	if lado == prox.lado and absf(dt) <= ventana_bien():
+		_agarrar(absf(dt) <= ventana_perfecto())
+	else:
+		_toque_errado()
+
+
+## Toque antes de tiempo o con la mano equivocada. Para que no se pueda spamear:
+## - si venías en racha, la primera vez solo te corta la racha;
+## - si no estabas en racha, ya erraste en este balanceo o erraste en el anterior, te caés.
+## (En la primera rama de la partida solo avisa.)
+func _toque_errado() -> void:
+	manotazo = 0.18
+	impulso = 0
+	sfx.play("aire")
+	var perdonar := racha > 0 and errores_rama == 0 and not error_rama_anterior
+	if perdonar or actual <= 1:
+		errores_rama += 1
+		racha = 0
+		_feedback("¡AL AIRE! Racha perdida", Color(1.0, 0.45, 0.35))
+	else:
+		_caer("¡TE APURASTE!")
+
+
+func _agarrar(perfecto: bool) -> void:
+	if perfecto:
+		impulso = mini(impulso + 1, IMPULSO_MAX)
+		racha += 1
+		# Golpe afinado que sube por el acorde de la música con cada perfecto seguido, y la
+		# música lo encadena con un "ta-ka" de tambor hasta el próximo agarre.
+		sfx.play("perfecto", pow(2.0, (musica.nota_perfecto(racha) - 69) / 12.0))
+		musica.perfecto(compas + roundf(duracion * bpm / 60.0), racha)
+		_feedback("¡PERFECTO!", Color(1.0, 0.9, 0.3))
+		if racha >= RACHA_PALPITO:
+			# ¡Pac! La pantalla late, más fuerte cuanto más larga la racha.
+			palpito = 1.0
+			palpito_fuerza = clampf(0.5 + 0.5 * float(racha - RACHA_PALPITO) / float(RACHA_TENSA - RACHA_PALPITO), 0.5, 1.0)
+	else:
+		impulso = 0
+		racha += 1
+		_feedback("BIEN", Color(0.7, 0.9, 1.0))
+	if not perfecto:
+		sfx.play("pac")
+	var pos_antes := momo.position
+	var rot_antes := momo.rotation
+	var mano_l_antes := momo.hand_l.global_position
+	var mano_r_antes := momo.hand_r.global_position
+	error_rama_anterior = errores_rama > 0
+	errores_rama = 0
+	compas += roundf(duracion * bpm / 60.0)  # 2 pulsos el primer balanceo, 1 los demás
+	actual += 1
+	agarres_total += 1
+	_revisar_eventos()
+	# Se conserva la fase para no perder el ritmo: si agarró antes, el próximo
+	# balanceo arranca un poquito "atrasado", y si agarró tarde, adelantado.
+	t -= duracion
+	p0 = 0.0
+	bpm = lerpf(BPM_INICIO, BPM_MAX, clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0))
+	duracion = 60.0 / bpm
+	_generar_adelante()
+	_borrar_atras()
+	# Pose nueva sin transición, y guardamos cuánto difiere de la vieja.
+	_trans_pos = Vector3.ZERO
+	_trans_rot = Vector3.ZERO
+	_trans_mano_l = Vector3.ZERO
+	_trans_mano_r = Vector3.ZERO
+	agarre_t = AGARRE_DURACION  # sin rebote para medir la pose limpia
+	_posar_balanceo()
+	_trans_pos = pos_antes - momo.position
+	_trans_rot = rot_antes - momo.rotation
+	_trans_rot.y = 0.0
+	_trans_mano_l = mano_l_antes - momo.hand_l.global_position
+	_trans_mano_r = mano_r_antes - momo.hand_r.global_position
+	agarre_t = 0.0
+	_posar_balanceo()
+
+
+# ---------------------------------------------------------------- Bucle
+
+func _process(delta: float) -> void:
+	match estado:
+		Estado.INICIO:
+			_posar_colgado(sin(Time.get_ticks_msec() / 600.0) * 0.08)
+		Estado.BALANCEO:
+			t += delta
+			if autoplay and t >= duracion - 0.01:
+				_agarrar(true)
+			_actualizar_bichos()
+			if t > duracion + ventana_bien():
+				_caer()
+			else:
+				manotazo = maxf(manotazo - delta, 0.0)
+				var dec := exp(-TRANSICION_VEL * delta)
+				_trans_pos *= dec
+				_trans_rot *= dec
+				_trans_mano_l *= dec
+				_trans_mano_r *= dec
+				agarre_t += delta
+				_posar_balanceo()
+		Estado.CAYENDO:
+			if comido_por:
+				_animar_comido(delta)
+			else:
+				_animar_caida(delta)
+		Estado.FIN:
+			tiempo_fin += delta
+			_animar_tirado(delta)
+
+	if estado != Estado.CAYENDO and estado != Estado.FIN:
+		var nueva := z_inicio - momo.position.z
+		if nueva > distancia:
+			puntaje += (nueva - distancia) * multiplicador()
+			distancia = nueva
+	cachete_t = maxf(cachete_t - delta, 0.0)
+	_actualizar_musica(delta)
+	_actualizar_evento(delta)
+	_actualizar_camara(delta)
+	_actualizar_escenario(delta)
+	_actualizar_hud(delta)
+
+
+## Momo quieto colgado de la rama actual (pantalla de inicio).
+func _posar_colgado(vaiven: float) -> void:
+	var a: Vector3 = ramas[actual].pos
+	momo.position = Vector3(a.x * 0.5 + vaiven, a.y - COLGADO - BAJADA - 0.22, a.z + vaiven * 0.5)
+	momo.rotation = Vector3(0, 0, -a.x * 0.15)
+	var libre := momo.shoulder_global(-ramas[actual].lado) + Vector3(-0.35 * ramas[actual].lado, -0.9, -0.1)
+	_manos(a, libre, ramas[actual].lado)
+
+
+## Péndulo: el torso va del punto medio entre (anterior, actual) al punto medio
+## entre (actual, próxima), pasando por debajo de la rama actual a mitad del balanceo.
+func _posar_balanceo() -> void:
+	var prev: Vector3 = ramas[actual - 1].pos
+	var a: Vector3 = ramas[actual].pos
+	var b: Vector3 = ramas[actual + 1].pos
+	var p := lerpf(p0, 1.0, clampf(t / duracion, 0.0, 1.0))
+	var m0 := (prev + a) * 0.5
+	var m1 := (a + b) * 0.5
+	var bajada := BAJADA * (1.0 + 0.12 * impulso)
+	var cuerpo := m0.lerp(m1, p)
+	cuerpo.x += a.x * 0.5 * sin(PI * p)
+	cuerpo.y = lerpf(m0.y, m1.y, p) - COLGADO - bajada * sin(PI * p) - 0.22
+	# Rebote al agarrar: el brazo frena el peso, el cuerpo se hunde un poco,
+	# se inclina hacia adelante y las piernas pegan una patadita.
+	var k_ag := clampf(agarre_t / AGARRE_DURACION, 0.0, 1.0)
+	var rebote := sin(PI * k_ag) * (1.0 - k_ag) * 1.6 if agarre_t < AGARRE_DURACION else 0.0
+	cuerpo.y -= 0.16 * rebote
+	momo.position = cuerpo + _trans_pos
+	momo.rotation = Vector3(lerpf(0.25, -0.25, p) + 0.25 * rebote, 0, -a.x * 0.25 * sin(PI * p)) + _trans_rot
+	momo.legs.rotation.x = sin(PI * 2.0 * p) * 0.5 + 0.8 * rebote
+
+	var lado_agarrado: int = ramas[actual].lado
+	if ramas[actual + 1].lado == lado_agarrado:
+		# Próxima rama del mismo lado: la misma mano suelta la rama en la segunda
+		# mitad del balanceo y vuela a agarrar la próxima; la otra cuelga suelta.
+		var k := smoothstep(0.45, 1.0, p)
+		var mano := a.lerp(b, k) + Vector3(0, sin(PI * k) * 0.35, 0)
+		if manotazo > 0.0:
+			mano += Vector3(0.5 * lado_agarrado, 0.3, 0.2) * (manotazo / 0.18)
+		var suelta := momo.shoulder_global(-lado_agarrado) + Vector3(-0.35 * lado_agarrado, -0.9, -0.1)
+		momo.rotation.y = -0.35 * lado_agarrado * sin(PI * p)  # gira un poco hacia la rama
+		_manos(mano, suelta, lado_agarrado)
+		return
+	momo.rotation.y = 0.0
+
+	# La mano libre se estira hacia la próxima rama a medida que avanza el balanceo.
+	var lado_libre: int = ramas[actual + 1].lado
+	var hombro := momo.shoulder_global(lado_libre)
+	var alcance := lerpf(0.6, (b - hombro).length(), smoothstep(0.3, 1.0, p))
+	var libre := hombro + (b - hombro).normalized() * alcance
+	if manotazo > 0.0:
+		libre += Vector3(0.5 * lado_libre, 0.3, 0.2) * (manotazo / 0.18)
+	_manos(a, libre, ramas[actual].lado)
+
+
+func _manos(agarrada: Vector3, libre: Vector3, lado_agarrado: int) -> void:
+	if cachete_t > 0.0:
+		# Cachetazo: la mano libre sube un poco y barre hacia abajo hasta el bicho,
+		# con el cuerpo girado hacia ese lado.
+		var k := 1.0 - cachete_t / CACHETE_DURACION
+		var giro := sin(PI * k)
+		momo.rotation.y = -0.4 * cachete_lado * giro
+		var hombro := momo.shoulder_global(-lado_agarrado)
+		var arriba := hombro + Vector3(0.5 * cachete_lado, 0.5, 0.1)
+		libre = arriba.lerp(cachete_obj, smoothstep(0.0, 0.6, k))
+		if k > 0.6:
+			libre = cachete_obj.lerp(hombro + Vector3(0.4 * cachete_lado, -0.8, 0), (k - 0.6) / 0.4)
+	if estado == Estado.BALANCEO:
+		# Durante la transición las manos arrancan donde estaban y se acomodan.
+		if lado_agarrado < 0:
+			agarrada += _trans_mano_l
+			libre += _trans_mano_r
+		else:
+			agarrada += _trans_mano_r
+			libre += _trans_mano_l
+	if lado_agarrado < 0:
+		momo.set_hands(agarrada, libre)
+	else:
+		momo.set_hands(libre, agarrada)
+
+
+func _caer(motivo := "¡TARDE!") -> void:
+	estado = Estado.CAYENDO
+	# Saltito para arriba (sorpresa) y después cae dando vueltas.
+	var costado := -1.0 if rng.randf() < 0.5 else 1.0
+	vel_caida = Vector3(costado * 0.7, 3.8, -2.2)
+	giro_caida = Vector3(-8.5, costado * 2.0, costado * 5.0)
+	rebotes = 0
+	_soltar_casco(costado)
+	impulso = 0
+	racha = 0
+	sfx.play("caida")
+	_feedback(motivo, Color(1.0, 0.45, 0.35))
+
+
+## Caída: vueltas en el aire, brazos revoleando, y rebotes al tocar el piso.
+func _animar_caida(delta: float) -> void:
+	vel_caida.y -= 13.0 * delta
+	momo.position += vel_caida * delta
+	momo.rotation += giro_caida * delta
+	var arriba := momo.global_position + Vector3(0, 1.0, 0)
+	var s := Time.get_ticks_msec() / 1000.0
+	momo.set_hands(arriba + Vector3(-0.7, sin(s * 18.0) * 0.4, cos(s * 15.0) * 0.4),
+		arriba + Vector3(0.7, cos(s * 17.0) * 0.4, sin(s * 14.0) * 0.4))
+	momo.legs.rotation.x = sin(s * 20.0) * 0.8
+	_animar_casco(delta)
+	var piso := maxf(Selva.altura(momo.position.x, momo.position.z), -0.3) + 0.3
+	if momo.position.y < piso and vel_caida.y < 0.0:
+		momo.position.y = piso
+		if rebotes < 2:
+			# ¡Boing! Rebota cada vez más bajito y gira más lento.
+			rebotes += 1
+			vel_caida = Vector3(vel_caida.x * 0.5, -vel_caida.y * (0.45 if rebotes == 1 else 0.3), vel_caida.z * 0.4)
+			giro_caida *= 0.5
+			sfx.play("boing", 1.0 + 0.15 * rebotes)
+		else:
+			_terminar()
+
+
+## Momo tirado boca arriba, mareado, con estrellitas girando arriba de la cabeza.
+func _animar_tirado(delta: float) -> void:
+	if comido_por:
+		return
+	var piso := maxf(Selva.altura(momo.position.x, momo.position.z), -0.3) + 0.25
+	momo.position.y = lerpf(momo.position.y, piso, 1.0 - exp(-8.0 * delta))
+	var objetivo := Vector3(-PI * 0.5, momo.rotation.y, 0.0)
+	momo.rotation.x = lerp_angle(momo.rotation.x, objetivo.x, 1.0 - exp(-6.0 * delta))
+	momo.rotation.z = lerp_angle(momo.rotation.z, 0.0, 1.0 - exp(-6.0 * delta))
+	var s := Time.get_ticks_msec() / 1000.0
+	var hombros := momo.global_position
+	momo.set_hands(hombros + Vector3(-0.8, 0.05, 0.3 + sin(s * 2.0) * 0.1), hombros + Vector3(0.8, 0.05, 0.3 - sin(s * 2.0) * 0.1))
+	_animar_casco(delta)
+	if estrellas_mareo == null:
+		estrellas_mareo = Node3D.new()
+		add_child(estrellas_mareo)
+		var mat := PS1.mat(Color(1.0, 0.92, 0.3), "", Vector2.ONE, false, true)
+		for i in 5:
+			var a := TAU * i / 5.0
+			PS1.add_mesh(estrellas_mareo, PS1.box(Vector3(0.09, 0.09, 0.09)), mat, Vector3(cos(a) * 0.35, 0, sin(a) * 0.35), Vector3(45, 45, 0))
+	estrellas_mareo.global_position = momo.head.global_position + Vector3(0, 0.3, 0)
+	estrellas_mareo.rotation.y += delta * 5.0
+
+
+## El casco de banana sale volando para su lado, dando vueltas.
+func _soltar_casco(costado: float) -> void:
+	var pos := momo.helmet.global_transform
+	momo.helmet.get_parent().remove_child(momo.helmet)
+	add_child(momo.helmet)
+	momo.helmet.global_transform = pos
+	vel_casco = Vector3(-costado * 1.5, 4.5, -1.0)
+
+
+func _animar_casco(delta: float) -> void:
+	var h := momo.helmet
+	var piso := maxf(Selva.altura(h.position.x, h.position.z), -0.3) + 0.1
+	if h.position.y > piso or vel_casco.y > 0.0:
+		vel_casco.y -= 12.0 * delta
+		h.position += vel_casco * delta
+		h.rotation += Vector3(7.0, 3.0, 5.0) * delta
+	else:
+		h.position.y = piso
+
+
+func _terminar() -> void:
+	estado = Estado.FIN
+	tiempo_fin = 0.0
+	var record := puntaje > mejor
+	if record:
+		mejor = puntaje
+	mejor_distancia = maxf(mejor_distancia, distancia)
+	_guardar_record()
+	btn_ruedita.visible = true
+	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n\nTocá ◀ o ▶ para volver a jugar" % [
+		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor)]
+	if autoplay:
+		print("Distancia: %d m  Puntaje: %d" % [int(distancia), int(puntaje)])
+
+
+## Para los avisos de sonido: qué rama se agarra en el pulso `p` del juego y si
+## hay un bicho para cachetear en p + 0.5. Los pulsos los cuenta _actualizar_musica.
+func _avisos_en_pulso(p: int) -> Dictionary:
+	var res := {"rama": 0, "bicho": 0, "trampa": 0}
+	if estado != Estado.BALANCEO:
+		return res
+	# La rama actual + 1 se agarra al final de este balanceo; las siguientes, de a un pulso.
+	var fin := int(compas + roundf(duracion * bpm / 60.0))
+	var i := actual + 1 + (p - fin)
+	if i > actual and i < ramas.size():
+		res.rama = ramas[i].lado
+	# El bicho de la rama i se cachetea en la mitad de su balanceo (agarre de i + 0.5).
+	var ib := actual + (p - fin) + 1
+	if ib >= actual and ib < ramas.size() and ramas[ib].bicho != null and not ramas[ib].bicho.resuelto():
+		if ramas[ib].bicho.es_trampa():
+			res.trampa = ramas[ib].bicho.lado
+		else:
+			res.bicho = ramas[ib].bicho.lado
+	return res
+
+
+## La música sigue el pulso de las ramas y se pone más tensa con la racha.
+func _actualizar_musica(delta: float) -> void:
+	var seg := 60.0 / bpm
+	if estado == Estado.BALANCEO:
+		pulso = compas + t / seg
+		musica.volumen_objetivo = 0.85
+	else:
+		pulso += delta / seg
+		musica.volumen_objetivo = 0.5 if estado == Estado.INICIO else 0.25
+	var intensidad := 0
+	if estado == Estado.BALANCEO:
+		if racha >= RACHA_TENSA:
+			intensidad = 2
+		elif racha >= RACHA_MEDIA:
+			intensidad = 1
+	musica.actualizar(pulso, seg, intensidad, delta)
+
+
+# ---------------------------------------------------------------- Cocodrilo
+
+## No cacheteó al cocodrilo: ¡ÑAM! Se lo lleva al agua y termina la partida.
+func _comido(b: Bicho) -> void:
+	b.comer(momo)
+	comido_por = b
+	tiempo_comido = 0.0
+	estado = Estado.CAYENDO
+	racha = 0
+	combo = 0
+	motivo_fin = "¡Al cocodrilo!"
+	_soltar_casco(-b.lado)
+	sfx.play("nam")
+	_feedback("¡ÑAM! ¡EL COCODRILO!", Color(0.5, 1.0, 0.4), 1.2)
+
+
+## Momo queda en la boca del cocodrilo con las patas afuera, pataleando, mientras
+## lo mastica. Después lo escupe por el aire y cae rebotando como en una caída normal.
+func _animar_comido(delta: float) -> void:
+	tiempo_comido += delta
+	var b := comido_por
+	var en_boca := b.boca() + Vector3(0, 0.15, 0)
+	momo.global_position = momo.global_position.lerp(en_boca, 1.0 - exp(-14.0 * delta))
+	momo.rotation = Vector3(PI, 0.0, b.modelo.rotation.z)  # cabeza adentro, patas afuera
+	var s := Time.get_ticks_msec() / 1000.0
+	momo.legs.rotation.x = sin(s * 30.0) * 0.9  # patalea
+	var p := momo.global_position
+	momo.set_hands(p + Vector3(-0.35, sin(s * 25.0) * 0.2 - 0.3, 0.2), p + Vector3(0.35, cos(s * 23.0) * 0.2 - 0.3, 0.2))
+	_animar_casco(delta)
+	if tiempo_comido >= Bicho.ESCUPE + 0.08:
+		# ¡PTUI! Sale volando hacia el centro del camino, dando vueltas.
+		comido_por = null
+		vel_caida = Vector3(-b.lado * 2.2, 5.5, -1.0)
+		giro_caida = Vector3(-10.0, 0.0, -b.lado * 6.0)
+		rebotes = 0
+		sfx.play("aire", 1.6)
+		sfx.play("boing", 0.7)
+		_feedback("¡PTUI!", Color(0.6, 1.0, 0.4), 1.0)
+
+
+# ---------------------------------------------------------------- Eventos
+
+func ventana_bien() -> float:
+	return VENTANA_BIEN * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
+
+
+func ventana_perfecto() -> float:
+	return VENTANA_PERFECTO * (TORMENTA_VENTANA if evento == Evento.TORMENTA else 1.0)
+
+
+## En cada agarre: arranca un evento cuando toca, o termina el que está.
+func _revisar_eventos() -> void:
+	if evento == Evento.NINGUNO and distancia >= proximo_evento_m:
+		evento = Evento.TORMENTA if rng.randf() < 0.5 else Evento.APAGON
+		evento_visual = evento
+		evento_fin = agarres_total + EVENTO_RAMAS
+		if evento == Evento.TORMENTA:
+			_feedback("¡TORMENTA TROPICAL!\nlas ramas resbalan", Color(0.7, 0.85, 1.0), 2.5)
+			proximo_rayo = 1.5
+		else:
+			_feedback("¡APAGÓN DE LUCIÉRNAGAS!\nseguí el ritmo", Color(1.0, 0.95, 0.5), 2.5)
+	elif evento != Evento.NINGUNO and agarres_total >= evento_fin:
+		evento = Evento.NINGUNO
+		proximo_evento_m = distancia + rng.randf_range(EVENTO_CADA_MIN, EVENTO_CADA_MAX)
+		_feedback("¡Pasó!", Color(0.8, 1.0, 0.8), 1.2)
+
+
+## Mezcla la noche normal con el evento: niebla, luz, cielo, lluvia y relámpagos.
+func _actualizar_evento(delta: float) -> void:
+	var objetivo := 1.0 if evento != Evento.NINGUNO else 0.0
+	mezcla_evento = move_toward(mezcla_evento, objetivo, delta / 1.5)
+	if mezcla_evento <= 0.0:
+		evento_visual = Evento.NINGUNO
+	var m := mezcla_evento
+	var base := _ciclo_dia()
+	var niebla: Color = base.niebla
+	var luz: Color = base.luz
+	var ambiente: float = base.ambiente
+	var amb0 := ambiente
+	var brillo := 1.0
+	var nubes := 0.0
+	lluvia.emitting = evento == Evento.TORMENTA
+	match evento_visual:
+		Evento.TORMENTA:
+			niebla = niebla.lerp(Color(0.09, 0.11, 0.15), m)
+			luz = luz.lerp(luz * 0.55, m)
+			ambiente = lerpf(amb0, amb0 * 0.72, m)
+			brillo = lerpf(1.0, 0.55, m)
+			nubes = m
+			# Relámpagos cada tanto, con trueno un ratito después.
+			if evento == Evento.TORMENTA:
+				proximo_rayo -= delta
+				if proximo_rayo <= 0.0:
+					rayo_t = 0.3
+					proximo_rayo = rng.randf_range(3.0, 7.0)
+					get_tree().create_timer(rng.randf_range(0.2, 0.6)).timeout.connect(func(): sfx.play("trueno", rng.randf_range(0.85, 1.1)))
+			if rayo_t > 0.0:
+				var f := rayo_t / 0.3 * (0.6 + 0.4 * sin(rayo_t * 80.0))
+				ambiente += 0.9 * f
+				brillo += 1.5 * f
+				niebla = niebla.lerp(Color(0.6, 0.65, 0.8), 0.8 * f)
+		Evento.APAGON:
+			# Todo oscuro; la selva se ilumina un instante en cada pulso (cada agarre).
+			var p := exp(-fposmod(pulso, 1.0) * 5.0) if estado == Estado.BALANCEO else 0.3
+			niebla = niebla.lerp(Color(0.01, 0.01, 0.03).lerp(Color(0.06, 0.08, 0.16), p), m)
+			luz = luz.lerp(luz * (0.08 + 0.7 * p), m)
+			ambiente = lerpf(amb0, 0.08 + 0.4 * p, m)
+			brillo = lerpf(1.0, 0.15 + 0.4 * p, m)
+	rayo_t = maxf(rayo_t - delta, 0.0)
+	RenderingServer.global_shader_parameter_set("fog_color", niebla)
+	RenderingServer.global_shader_parameter_set("light_color", luz)
+	RenderingServer.global_shader_parameter_set("ambient", ambiente)
+	mat_cielo.set_shader_parameter("brillo", brillo)
+	mat_cielo.set_shader_parameter("nubes", nubes)
+	mat_cielo.set_shader_parameter("top_color", base.cielo)
+	mat_cielo.set_shader_parameter("dia", dia)
+	# En el apagón se apagan las luciérnagas; de día tampoco se ven.
+	var ver_luciernagas := not (evento_visual == Evento.APAGON and m > 0.5) and dia < 0.5
+	if ver_luciernagas != _luciernagas_visibles:
+		_luciernagas_visibles = ver_luciernagas
+		for b in luciernagas:
+			b.visible = ver_luciernagas
+
+
+## Ciclo de día y noche según los metros: arranca de noche, amanece cerca de los
+## 150 m, es de día un rato largo, atardece y vuelve la noche (cada CICLO_DIA_M).
+const MOMENTOS := [
+	# [fase, niebla, luz, ambiente, cielo arriba, día]
+	[0.00, Color(0.118, 0.176, 0.333), Color(0.62, 0.74, 1.0), 0.5, Color(0.02, 0.03, 0.10), 0.0],
+	[0.22, Color(0.118, 0.176, 0.333), Color(0.62, 0.74, 1.0), 0.5, Color(0.02, 0.03, 0.10), 0.0],
+	[0.32, Color(0.80, 0.50, 0.45), Color(1.0, 0.72, 0.55), 0.8, Color(0.20, 0.25, 0.55), 0.6],
+	[0.42, Color(0.55, 0.76, 0.82), Color(1.0, 0.97, 0.88), 1.15, Color(0.20, 0.45, 0.90), 1.0],
+	[0.66, Color(0.55, 0.76, 0.82), Color(1.0, 0.97, 0.88), 1.15, Color(0.20, 0.45, 0.90), 1.0],
+	[0.76, Color(0.88, 0.42, 0.28), Color(1.0, 0.6, 0.4), 0.8, Color(0.22, 0.12, 0.40), 0.6],
+	[0.86, Color(0.118, 0.176, 0.333), Color(0.62, 0.74, 1.0), 0.5, Color(0.02, 0.03, 0.10), 0.0],
+	[1.00, Color(0.118, 0.176, 0.333), Color(0.62, 0.74, 1.0), 0.5, Color(0.02, 0.03, 0.10), 0.0],
+]
+
+
+func _ciclo_dia() -> Dictionary:
+	var f := fposmod(distancia / CICLO_DIA_M, 1.0)
+	for i in MOMENTOS.size() - 1:
+		var a: Array = MOMENTOS[i]
+		var b: Array = MOMENTOS[i + 1]
+		if f <= b[0]:
+			var k := smoothstep(0.0, 1.0, (f - a[0]) / (b[0] - a[0]))
+			dia = lerpf(a[5], b[5], k)
+			return {
+				"niebla": (a[1] as Color).lerp(b[1], k),
+				"luz": (a[2] as Color).lerp(b[2], k),
+				"ambiente": lerpf(a[3], b[3], k),
+				"cielo": (a[4] as Color).lerp(b[4], k),
+			}
+	dia = 0.0
+	var n: Array = MOMENTOS[0]
+	return {"niebla": n[1], "luz": n[2], "ambiente": n[3], "cielo": n[4]}
+
+
+## Lluvia: gotitas finas que caen alrededor de la cámara.
+func _crear_lluvia() -> void:
+	lluvia = CPUParticles3D.new()
+	var gota := BoxMesh.new()
+	gota.size = Vector3(0.012, 0.35, 0.012)
+	lluvia.mesh = gota
+	var mat := PS1.mat(Color(0.6, 0.72, 0.95), "", Vector2.ONE, false, true)
+	lluvia.material_override = mat
+	lluvia.amount = 500
+	lluvia.lifetime = 0.7
+	lluvia.local_coords = false
+	lluvia.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	lluvia.emission_box_extents = Vector3(7.0, 0.2, 5.0)
+	lluvia.direction = Vector3(0.1, -1.0, 0.0)
+	lluvia.spread = 3.0
+	lluvia.initial_velocity_min = 14.0
+	lluvia.initial_velocity_max = 18.0
+	lluvia.gravity = Vector3(0, -10, 0)
+	lluvia.position = Vector3(0, 4.0, -7.5)
+	lluvia.emitting = false
+	cam.add_child(lluvia)
+
+
+## Estela de chispas que deja Momo cuando está en racha.
+func _crear_chispas() -> void:
+	chispas = CPUParticles3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.06, 0.06)
+	chispas.mesh = q
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.disable_fog = true
+	mat.no_depth_test = false
+	chispas.material_override = mat
+	chispas.amount = 60
+	chispas.lifetime = 0.55
+	chispas.local_coords = false
+	chispas.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	chispas.emission_sphere_radius = 0.25
+	chispas.direction = Vector3(0, 0.3, 1)
+	chispas.spread = 60.0
+	chispas.initial_velocity_min = 0.4
+	chispas.initial_velocity_max = 1.4
+	chispas.gravity = Vector3(0, -2.0, 0)
+	chispas.scale_amount_min = 0.6
+	chispas.scale_amount_max = 1.4
+	var rampa := Gradient.new()
+	rampa.set_color(0, Color(1.0, 0.95, 0.5, 1.0))
+	rampa.set_color(1, Color(1.0, 0.35, 0.05, 0.0))
+	chispas.color_ramp = rampa
+	chispas.emitting = false
+	momo.add_child(chispas)
+
+
+func _actualizar_racha(delta: float) -> void:
+	palpito = maxf(palpito - delta * 6.0, 0.0)
+	var p := palpito * palpito * palpito_fuerza
+	# ¡Pac!: la cámara hace un golpe de zoom y la pantalla destella un toque.
+	cam.fov = 75.0 - 9.0 * p
+	if destello:
+		destello.color = Color(1.0, 0.95, 0.75, 0.22 * p)
+	var en_racha := estado == Estado.BALANCEO and racha >= RACHA_MEDIA
+	chispas.emitting = en_racha
+	chispas.scale_amount_max = 2.2 if racha >= RACHA_TENSA else 1.4
+	if lbl_racha:
+		var oro := Color(1.0, 0.85, 0.25) if racha >= RACHA_MEDIA else Color.WHITE
+		if racha >= RACHA_TENSA:
+			oro = Color(1.0, 0.55, 0.2)
+		lbl_racha.modulate = oro.lerp(Color.WHITE, p)
+		lbl_racha.scale = Vector2.ONE * (1.0 + 0.35 * p)
+		lbl_racha.pivot_offset = Vector2(lbl_racha.size.x, 8)
+
+
+# ---------------------------------------------------------------- Cámara
+
+const ALTURA_CAMARA := 0.15  # sobre la rama de la que cuelga Momo
+const DISTANCIA_CAMARA := 2.6
+const BAJADA_MIRADA := 4.0
+
+var _cam_y := RAMA_Y + ALTURA_CAMARA
+var _cam_z := 0.0
+var _mirada_caida := Vector3.ZERO
+
+
+func _actualizar_camara(delta: float) -> void:
+	if estado == Estado.CAYENDO or estado == Estado.FIN:
+		palpito = 0.0
+		_actualizar_racha(delta)
+		# Sigue la caída: baja y mira a Momo.
+		var k2 := 1.0 - exp(-5.0 * delta)
+		var obj := momo.position + Vector3(0, 1.3, 2.0)
+		cam.position = cam.position.lerp(obj, k2)
+		# Mira un poco por encima de Momo: así queda abajo, sin taparse con el texto.
+		_mirada_caida = _mirada_caida.lerp(momo.position + Vector3(0, 0.9, -0.6), 1.0 - exp(-8.0 * delta))
+		cam.look_at(_mirada_caida)
+		return
+	_mirada_caida = momo.position
+	var a: Vector3 = ramas[actual].pos
+	var k := 1.0 - exp(-4.0 * delta)
+	_cam_y = lerpf(_cam_y, a.y + ALTURA_CAMARA, k)
+	_cam_z = lerpf(_cam_z, momo.position.z, 1.0 - exp(-8.0 * delta))
+	cam.position = Vector3(0, _cam_y, _cam_z + DISTANCIA_CAMARA)
+	cam.look_at(Vector3(0, _cam_y - BAJADA_MIRADA, _cam_z - 30.0))
+	_actualizar_racha(delta)
+
+
+# ---------------------------------------------------------------- Mundo
+
+func _crear_materiales() -> void:
+	mat_bicho = PS1.mat(Color(0.75, 1.0, 0.35), "", Vector2.ONE, false, true)
+
+
+func _agregar_rama(z: float) -> void:
+	var lado := _elegir_lado()
+	# Alturas escalonadas: alternan rama por rama (aunque estén del mismo lado).
+	var escalon := ESCALON_Y if ramas.size() % 2 == 0 else -ESCALON_Y
+	var y := RAMA_Y + escalon + rng.randf_range(-0.05, 0.05) + sin(z * 0.07) * 0.4
+	var pos := Vector3(RAMA_X * lado, y, z)
+
+	var nodo := Node3D.new()
+	mundo.add_child(nodo)
+	nodo.position = Vector3(0, 0, z)
+	var z_atras := z + SEPARACION_MIN
+	if ramas.size() > 0:
+		z_atras = ramas[-1].pos.z
+	var nuevas := Selva.construir_tramo(nodo, z_atras, z, pos, lado, rng, {"bicho": mat_bicho})
+	for b in nuevas:
+		b.visible = _luciernagas_visibles
+	luciernagas.append_array(nuevas)
+
+	var rama := {"pos": pos, "lado": lado, "nodo": nodo, "bicho": null}
+	_quizas_bicho(rama)
+	ramas.append(rama)
+
+
+## Lado de la próxima rama. Al principio alternan; después a veces se repite
+## el lado (derecha, derecha), cada vez más seguido, hasta 3 veces seguidas.
+func _elegir_lado() -> int:
+	if ramas.is_empty():
+		return -1
+	var ultimo: int = ramas[-1].lado
+	if ramas.size() < RAMAS_ALTERNADAS_AL_INICIO:
+		return -ultimo
+	var seguidas := 1
+	while seguidas < ramas.size() and ramas[-1 - seguidas].lado == ultimo:
+		seguidas += 1
+	if seguidas >= MISMO_LADO_MAX:
+		return -ultimo
+	var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
+	var prob := lerpf(MISMO_LADO_PROB_INICIO, MISMO_LADO_PROB_MAX, dif)
+	return ultimo if rng.randf() < prob else -ultimo
+
+
+func _generar_adelante() -> void:
+	while ramas[-1].pos.z > momo_z() - VISTA_ADELANTE:
+		var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
+		var sep := SEPARACION_MIN + rng.randf_range(0.0, 0.4) + dif * 0.6
+		_agregar_rama(ramas[-1].pos.z - sep)
+
+
+func _borrar_atras() -> void:
+	while actual > 2 and ramas[0].pos.z > momo_z() + BORRAR_ATRAS:
+		var r: Dictionary = ramas.pop_front()
+		for b in r.nodo.get_children():
+			luciernagas.erase(b)
+		r.nodo.queue_free()
+		actual -= 1
+
+
+func momo_z() -> float:
+	return momo.position.z if momo else 0.0
+
+
+func _actualizar_escenario(_delta: float) -> void:
+	if not _luciernagas_visibles:
+		return  # escondidas (de día o en el apagón): no hace falta moverlas
+	var s := Time.get_ticks_msec() / 1000.0
+	for b in luciernagas:
+		var base: Vector3 = b.get_meta("base")
+		b.position = base + Vector3(sin(s * 0.7 + base.x) * 0.3, sin(s * 1.3 + base.z) * 0.2, 0)
+
+
+# ---------------------------------------------------------------- Bichos y cachetazos
+
+## Cada 2 bichos seguidos sube el multiplicador de puntos en 1 (x1, x2, x3…).
+func multiplicador() -> int:
+	return 1 + combo / 2
+
+
+## Decide si la rama nueva trae un bicho abajo y lo crea en su tocón.
+## Nunca dos ramas seguidas con bicho: así queda "pac, plac, pac".
+func _quizas_bicho(rama: Dictionary) -> void:
+	if ramas.size() < BICHOS_DESDE_RAMA or ramas[-1].bicho != null:
+		return
+	var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
+	if rng.randf() > lerpf(BICHO_PROB_INICIO, BICHO_PROB_MAX, dif):
+		return
+	var b := Bicho.new()
+	var lado := -1 if rng.randf() < 0.5 else 1
+	var tipo := Bicho.Tipo.CALAO if rng.randf() < 0.5 else Bicho.Tipo.LORIS
+	if rng.randf() < TRAMPA_PROB:
+		tipo = Bicho.Tipo.ABEJAS
+	elif distancia >= COCO_DESDE and rng.randf() < COCO_PROB:
+		tipo = Bicho.Tipo.COCODRILO
+	b.armar(tipo, lado)
+	rama.nodo.add_child(b)
+	var x := lado * 1.6
+	b.position = Vector3(x, Selva.altura(x, rama.pos.z - 0.7) - 0.1, -0.7)
+	rama.bicho = b
+
+
+## Tiempo que falta para el cachetazo del bicho de la rama i: es en el punto
+## más bajo del balanceo de esa rama (entre dos agarres).
+func _restante_bicho(i: int) -> float:
+	return (i - actual) * duracion + 0.5 * duracion - t
+
+
+## Aviso de hojitas: más corto cuanto más lejos llegaste (MECANICAS.md).
+func _tiempo_aviso() -> float:
+	if distancia < 300.0:
+		return 1.5
+	if distancia < 800.0:
+		return 1.0
+	if distancia < 1500.0:
+		return 0.6
+	return 0.35
+
+
+func _actualizar_bichos() -> void:
+	var aviso := _tiempo_aviso()
+	for i in ramas.size():
+		var b: Bicho = ramas[i].bicho
+		if b == null or b.resuelto():
+			continue
+		var r := _restante_bicho(i)
+		# El cocodrilo avisa mucho antes: se ve poco (está abajo en el agua) y si no lo
+		# cacheteás te come.
+		var aviso_b := maxf(aviso * 1.6, 2.0) if b.es_coco() else aviso
+		if b.actualizar(r, aviso_b, BICHO_SALIDA * duracion):
+			if b.es_coco():
+				musica.efecto("grunido", 0.8, 0.9 * b.lado)  # gruñido grave del lado del cocodrilo
+				_feedback("¡COCODRILO!  " + ("◀ A" if b.lado < 0 else "D ▶"), Color(0.45, 1.0, 0.35), 1.2)
+			else:
+				musica.efecto("hojas", 0.5, 0.9 * b.lado)  # suena del lado del bicho
+		if b.fase == Bicho.Fase.AFUERA:
+			if autoplay and r <= 0.0 and not b.es_trampa():
+				_cachetazo(b.lado)
+			elif r < -ventana_bien():
+				if b.es_trampa():
+					b.perder()  # dejar pasar el panal está bien: no cuenta como perdido
+					_texto("¡bien!", b.punto_golpe(), Color(0.6, 1.0, 0.6))
+				elif b.es_coco():
+					_comido(b)
+					return
+				else:
+					_bicho_perdido(b)
+
+
+func _bicho_mas_cercano() -> Dictionary:
+	var mejor_b: Bicho = null
+	var mejor_r := INF
+	for i in range(maxi(actual - 1, 0), mini(actual + 2, ramas.size())):
+		var b: Bicho = ramas[i].bicho
+		if b == null or b.resuelto():
+			continue
+		var r := _restante_bicho(i)
+		if absf(r) < absf(mejor_r):
+			mejor_b = b
+			mejor_r = r
+	return {"bicho": mejor_b, "restante": mejor_r}
+
+
+func _cachetazo(lado: int) -> void:
+	var c := _bicho_mas_cercano()
+	var b: Bicho = c.bicho
+	cachete_t = CACHETE_DURACION
+	cachete_lado = lado
+	var abajo := momo.global_position + Vector3(1.3 * lado, -1.4, -0.3)
+	if b != null and b.es_trampa() and b.lado == lado and absf(c.restante) <= ventana_bien():
+		# ¡Cacheteó el panal! Salen las abejas y se pierde el combo.
+		cachete_obj = b.punto_golpe()
+		b.golpear(momo)
+		combo = 0
+		musica.efecto("zumbido", 0.6, 0.9 * lado)
+		_texto("¡AY! ¡ABEJAS!  Combo perdido", momo.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.8, 0.2))
+	elif b != null and b.lado == lado and absf(c.restante) <= ventana_bien():
+		cachete_obj = b.punto_golpe()
+		b.golpear()
+		combo += 1
+		perdidos_seguidos = 0
+		sfx.play("plac", 1.0 + 0.04 * mini(combo, 15))
+		get_tree().create_timer(0.12).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10)))
+		var perfecto := absf(c.restante) <= ventana_perfecto()
+		_texto("¡PLAC!" if not perfecto else "¡PLAC! ★", b.punto_golpe() + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.3))
+		var risa := "jaja" if combo < 4 else ("jajaja" if combo < 8 else "¡JAJAJAJA!")
+		_texto(risa, momo.global_position + Vector3(-0.5 * lado, 0.9, 0), Color(1.0, 1.0, 1.0))
+	else:
+		# Cachetazo al aire: corta el combo (si no, se podría spamear A/D).
+		cachete_obj = abajo
+		sfx.play("aire")
+		if combo > 0:
+			combo = 0
+			_texto("¡AL AIRE! Combo perdido", momo.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.45, 0.35))
+
+
+func _bicho_perdido(b: Bicho) -> void:
+	b.perder()
+	perdidos_seguidos += 1
+	combo = 0
+	if perdidos_seguidos >= PERDIDOS_PARA_CASTIGO:
+		perdidos_seguidos = 0
+		puntaje = maxf(puntaje - CASTIGO_PUNTOS, 0.0)
+		_texto("-%d  (3 bichos seguidos)" % int(CASTIGO_PUNTOS), momo.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.35, 0.3))
+	else:
+		_texto("se escapó", b.punto_golpe(), Color(0.8, 0.8, 0.9))
+
+
+func _texto(texto: String, pos: Vector3, color: Color) -> void:
+	textos.append({"texto": texto, "pos": pos, "t": 0.9, "color": color})
+
+
+func _dibujar_textos() -> void:
+	var fuente := ThemeDB.fallback_font
+	for tx in textos:
+		if cam.is_position_behind(tx.pos):
+			continue
+		var p := cam.unproject_position(tx.pos) + Vector2(0, -(0.9 - tx.t) * 18.0)
+		var col: Color = tx.color
+		col.a = clampf(tx.t / 0.3, 0.0, 1.0)
+		var ancho := fuente.get_string_size(tx.texto, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+		p.x -= ancho * 0.5
+		hud.draw_string_outline(fuente, p, tx.texto, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08, col.a))
+		hud.draw_string(fuente, p, tx.texto, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
+
+
+## Anillo rojo que se cierra sobre cada bicho que asoma, con la tecla al costado.
+func _dibujar_anillos_bichos() -> void:
+	var fuente := ThemeDB.fallback_font
+	for i in ramas.size():
+		var b: Bicho = ramas[i].bicho
+		if b == null or not (b.fase == Bicho.Fase.AFUERA or b.fase == Bicho.Fase.AVISO):
+			continue
+		var pos := b.punto_golpe()
+		if cam.is_position_behind(pos):
+			continue
+		var real := cam.unproject_position(pos)
+		# Si el bicho queda fuera de la pantalla, el anillo se pega al borde con una flecha.
+		var centro := Vector2(clampf(real.x, 40.0, 280.0), clampf(real.y, 40.0, 200.0))
+		var rojo := Color(1.0, 0.25, 0.2)
+		if b.es_coco():
+			rojo = Color(0.45, 1.0, 0.35)  # el cocodrilo tiene su propio color
+		if centro.distance_to(real) > 1.0:
+			var dir := (real - centro).normalized()
+			var punta := centro + dir * 44.0
+			var lado_f := Vector2(-dir.y, dir.x) * 7.0
+			hud.draw_colored_polygon(PackedVector2Array([punta, punta - dir * 11.0 + lado_f, punta - dir * 11.0 - lado_f]), rojo)
+		# El anillo arranca con el aviso de hojas y se cierra en el momento del cachetazo.
+		var r := clampf(1.0 - _restante_bicho(i) / b.aviso_total, 0.0, 1.0)
+		var radio := lerpf(34.0, 5.0, r)
+		hud.draw_arc(centro, 5.0, 0.0, TAU, 16, Color.WHITE, 1.0)
+		if b.es_trampa():
+			# Trampa: anillo a rayas amarillas y negras, y "NO" en vez de la tecla.
+			for k in 12:
+				var col := Color(1.0, 0.85, 0.1) if k % 2 == 0 else Color(0.05, 0.05, 0.05)
+				hud.draw_arc(centro, radio, TAU * k / 12.0, TAU * (k + 1) / 12.0, 4, col, 3.0)
+			var np := centro + Vector2(16.0 * b.lado - 8.0, 4.0)
+			hud.draw_string_outline(fuente, np, "NO", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0.02, 0.02, 0.08))
+			hud.draw_string(fuente, np, "NO", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1.0, 0.85, 0.1))
+			continue
+		if b.es_coco():
+			# Anillo grueso que titila y cartel arriba: no se puede pasar por alto.
+			var titila := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 60.0)
+			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo * Color(1, 1, 1, titila), 4.0)
+			var cp := centro + Vector2(-22.0, -radio - 6.0)
+			hud.draw_string_outline(fuente, cp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
+			hud.draw_string(fuente, cp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, rojo)
+		else:
+			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo, 2.0)
+		var letra := "A" if b.lado < 0 else "D"
+		var lp := centro + Vector2(16.0 * b.lado - 4.0, 4.0)
+		hud.draw_string_outline(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0.02, 0.02, 0.08))
+		hud.draw_string(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, rojo)
+
+
+# ---------------------------------------------------------------- HUD
+
+func _crear_hud() -> void:
+	var capa := CanvasLayer.new()
+	add_child(capa)
+	hud = Control.new()
+	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.draw.connect(_dibujar_hud)
+	capa.add_child(hud)
+
+	destello = ColorRect.new()
+	destello.set_anchors_preset(Control.PRESET_FULL_RECT)
+	destello.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	destello.color = Color(1, 1, 1, 0)
+	hud.add_child(destello)
+	lbl_dist = _label(Vector2(6, 4), HORIZONTAL_ALIGNMENT_LEFT, 12)
+	lbl_metros = _label(Vector2(6, 19), HORIZONTAL_ALIGNMENT_LEFT, 9)
+	lbl_racha = _label(Vector2(6, 4), HORIZONTAL_ALIGNMENT_RIGHT, 10)
+	lbl_combo = _label(Vector2(6, 17), HORIZONTAL_ALIGNMENT_RIGHT, 10)
+	lbl_centro = _label(Vector2(0, 60), HORIZONTAL_ALIGNMENT_CENTER, 12)
+	lbl_feedback = _label(Vector2(0, 34), HORIZONTAL_ALIGNMENT_CENTER, 12)
+
+
+## Ruedita abajo a la derecha: abre el panel para ajustar el volumen.
+## Solo se ve antes de arrancar y cuando perdés (nunca mientras jugás).
+func _crear_ruedita() -> void:
+	var capa := hud.get_parent()
+	var tema := Theme.new()
+	tema.default_font_size = 9
+	btn_ruedita = Button.new()
+	btn_ruedita.flat = true
+	btn_ruedita.focus_mode = Control.FOCUS_NONE
+	btn_ruedita.position = Vector2(296, 216)
+	btn_ruedita.size = Vector2(20, 20)
+	btn_ruedita.tooltip_text = "Sonido (Esc)"
+	btn_ruedita.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn_ruedita.draw.connect(_dibujar_ruedita)
+	btn_ruedita.pressed.connect(func(): _abrir_sonido(not panel_sonido.visible))
+	capa.add_child(btn_ruedita)
+
+	panel_sonido = PanelContainer.new()
+	panel_sonido.theme = tema
+	var fondo := StyleBoxFlat.new()
+	fondo.bg_color = Color(0.03, 0.06, 0.05, 0.9)
+	fondo.border_color = Color(0.98, 0.82, 0.2)
+	fondo.set_border_width_all(1)
+	fondo.set_content_margin_all(8)
+	panel_sonido.add_theme_stylebox_override("panel", fondo)
+	panel_sonido.position = Vector2(80, 70)
+	panel_sonido.custom_minimum_size = Vector2(160, 0)
+	panel_sonido.visible = false
+	capa.add_child(panel_sonido)
+	var caja := VBoxContainer.new()
+	caja.add_theme_constant_override("separation", 4)
+	panel_sonido.add_child(caja)
+	var titulo := Label.new()
+	titulo.text = "SONIDO"
+	titulo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	titulo.add_theme_color_override("font_color", Color(0.98, 0.82, 0.2))
+	caja.add_child(titulo)
+	slider_musica = _fila_volumen(caja, "Música")
+	slider_efectos = _fila_volumen(caja, "Efectos")
+	slider_musica.value_changed.connect(func(v: float):
+		musica.vol_musica = v
+		_guardar_ajustes())
+	slider_efectos.value_changed.connect(func(v: float):
+		sfx.volumen = v
+		musica.vol_efectos = v
+		sfx.play("pac")  # para escuchar cómo queda
+		_guardar_ajustes())
+	lbl_record_panel = Label.new()
+	lbl_record_panel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	caja.add_child(lbl_record_panel)
+	var listo := Button.new()
+	listo.text = "Listo"
+	listo.pressed.connect(func(): _abrir_sonido(false))
+	caja.add_child(listo)
+
+
+func _fila_volumen(caja: VBoxContainer, nombre: String) -> HSlider:
+	var fila := HBoxContainer.new()
+	caja.add_child(fila)
+	var l := Label.new()
+	l.text = nombre
+	l.custom_minimum_size = Vector2(44, 0)
+	fila.add_child(l)
+	var sl := HSlider.new()
+	sl.min_value = 0.0
+	sl.max_value = 1.0
+	sl.step = 0.05
+	sl.value = 1.0
+	sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	fila.add_child(sl)
+	return sl
+
+
+func _abrir_sonido(abrir: bool) -> void:
+	if panel_sonido == null:
+		return
+	panel_sonido.visible = abrir
+	lbl_centro.visible = not abrir
+	if abrir:
+		lbl_record_panel.text = "Récord: %d pts  (%d m)" % [int(mejor), int(mejor_distancia)]
+		slider_musica.grab_focus()
+	else:
+		var foco := get_viewport().gui_get_focus_owner()
+		if foco:
+			foco.release_focus()
+
+
+func _dibujar_ruedita() -> void:
+	var c := Vector2(10, 10)
+	var color := Color(0.98, 0.82, 0.2) if not panel_sonido.visible else Color.WHITE
+	var puntos := PackedVector2Array()
+	for i in 32:
+		var ang := TAU * i / 32.0
+		var diente := 1.0 if (i / 2) % 2 == 0 else 0.0  # 8 dientes
+		puntos.append(c + Vector2.from_angle(ang) * lerpf(5.5, 8.0, diente))
+	btn_ruedita.draw_colored_polygon(puntos, Color(0.02, 0.02, 0.08))
+	var borde := PackedVector2Array()
+	for i in 32:
+		var ang := TAU * i / 32.0
+		var diente := 1.0 if (i / 2) % 2 == 0 else 0.0
+		borde.append(c + Vector2.from_angle(ang) * lerpf(4.5, 7.0, diente))
+	btn_ruedita.draw_colored_polygon(borde, color)
+	btn_ruedita.draw_circle(c, 2.3, Color(0.02, 0.02, 0.08))
+
+
+func _cargar_ajustes() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://ajustes.cfg") == OK:
+		slider_musica.set_value_no_signal(cf.get_value("sonido", "musica", 1.0))
+		slider_efectos.set_value_no_signal(cf.get_value("sonido", "efectos", 1.0))
+	musica.vol_musica = slider_musica.value
+	musica.vol_efectos = slider_efectos.value
+	sfx.volumen = slider_efectos.value
+
+
+func _guardar_ajustes() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("sonido", "musica", slider_musica.value)
+	cf.set_value("sonido", "efectos", slider_efectos.value)
+	cf.save("user://ajustes.cfg")
+
+
+func _label(pos: Vector2, align: HorizontalAlignment, size: int) -> Label:
+	var l := Label.new()
+	var ls := LabelSettings.new()
+	ls.font_size = size
+	ls.outline_size = 3
+	ls.outline_color = Color(0.02, 0.02, 0.08)
+	l.label_settings = ls
+	l.horizontal_alignment = align
+	l.position = pos
+	l.size = Vector2(320 - pos.x * 2.0 if pos.x > 0 else 320, 20)
+	l.autowrap_mode = TextServer.AUTOWRAP_OFF
+	hud.add_child(l)
+	return l
+
+
+func _feedback(texto: String, color: Color, dur := 0.6) -> void:
+	lbl_feedback.text = texto
+	lbl_feedback.modulate = color
+	feedback_t = dur
+
+
+func _actualizar_hud(delta: float) -> void:
+	lbl_dist.text = "%d pts" % int(puntaje)
+	lbl_metros.text = "%d m" % int(distancia)
+	lbl_combo.text = ("Combo %d  x%d" % [combo, multiplicador()]) if combo > 0 else ""
+	for tx in textos:
+		tx.t -= delta
+	textos = textos.filter(func(tx): return tx.t > 0.0)
+	lbl_racha.text = ("Racha %d" % racha) if racha > 1 else ""
+	feedback_t = maxf(feedback_t - delta, 0.0)
+	lbl_feedback.modulate.a = clampf(feedback_t / 0.3, 0.0, 1.0)
+	hud.queue_redraw()
+
+
+## Anillo que se cierra sobre la próxima rama (celeste = izquierda, naranja = derecha).
+func _dibujar_hud() -> void:
+	_dibujar_textos()
+	if estado != Estado.BALANCEO:
+		return
+	_dibujar_anillos_bichos()
+	var prox: Dictionary = ramas[actual + 1]
+	if cam.is_position_behind(prox.pos):
+		return
+	var centro := cam.unproject_position(prox.pos)
+	var color := Color(0.45, 0.8, 1.0) if prox.lado < 0 else Color(1.0, 0.6, 0.2)
+	var r := clampf(t / duracion, 0.0, 1.0)
+	var radio_objetivo := 5.0
+	hud.draw_arc(centro, radio_objetivo, 0.0, TAU, 16, Color.WHITE, 1.0)
+	hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r), 0.0, TAU, 20, color, 2.0)
+	# Ícono de la tecla al costado, del lado de afuera.
+	var ic := centro + Vector2(14.0 * prox.lado, -12.0)
+	var s := 4.0
+	var tri := PackedVector2Array([
+		ic + Vector2(s * prox.lado, 0), ic + Vector2(-s * prox.lado, -s), ic + Vector2(-s * prox.lado, s)])
+	hud.draw_colored_polygon(tri, color)
+
+
+# ---------------------------------------------------------------- Prueba automática
+
+## Con `-- --autoplay` Momo juega solo (siempre PERFECTO) y se sacan capturas
+## en la carpeta de datos del usuario. Sirve para probar cambios sin jugar.
+func _modo_prueba() -> void:
+	var capturas := [0.5, 4.0, 9.0, 20.0]
+	for i in capturas.size():
+		get_tree().create_timer(capturas[i]).timeout.connect(func():
+			var img := get_viewport().get_texture().get_image()
+			var ruta := "user://captura_%d.png" % i
+			img.save_png(ruta)
+			print("Captura: ", ProjectSettings.globalize_path(ruta), "  distancia: %d m  bpm: %d" % [int(distancia), int(bpm)]))
+	get_tree().create_timer(1.0).timeout.connect(_arrancar)
+
+
+# ---------------------------------------------------------------- Récord
+
+func _cargar_record() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://record.cfg") == OK:
+		mejor = cf.get_value("momo", "mejor_puntaje", 0.0)
+		mejor_distancia = cf.get_value("momo", "mejor_distancia", 0.0)
+
+
+func _guardar_record() -> void:
+	var cf := ConfigFile.new()
+	cf.set_value("momo", "mejor_puntaje", mejor)
+	cf.set_value("momo", "mejor_distancia", mejor_distancia)
+	cf.save("user://record.cfg")
