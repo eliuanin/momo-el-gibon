@@ -1,3 +1,16 @@
+# Momo el Gibón 🐒🍌
+
+## ⬇️ Descargar y jugar (Windows)
+
+**[Descargar Momo-el-Gibon.zip](https://github.com/eliuanin/momo-el-gibon/raw/main/descargar/Momo-el-Gibon.zip)** (37 MB)
+
+1. Descomprimí el zip y abrí `MomoElGibon.exe`. No hace falta instalar nada.
+2. Si Windows muestra "Windows protegió su PC", tocá **Más información** → **Ejecutar de todas formas** (el .exe no está firmado).
+
+**Controles:** ◀ / ▶ agarrar la próxima rama al ritmo · A / D cachetazo a los bichos (¡a las abejas no!) · Esc sonido (antes de arrancar o al perder).
+
+---
+
 # Momo el Gibón
 
 Momo, una cría de gibón con una banana atada en la cabeza, cruza la selva colgándose de rama en rama **al ritmo**. Juego en **Godot 4** con look de PlayStation 1.
