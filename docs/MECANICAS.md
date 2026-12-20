@@ -233,3 +233,21 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   de a poco, líneas de velocidad en los bordes en cada PERFECTO y la marimba suena
   +3 dB.
 - **Al perder una racha de 5 o más:** el FOV vuelve a 75 en 0,4 s y la estela se corta seca.
+
+## Sonido del PERFECTO (versión 3)
+
+- Snap brillante de 40 ms (sin graves, no pisa el bombo) + pluck de sinte estilo hard
+  bounce (sierra con filtro que se cierra).
+- La nota sigue un arpegio de 8 pasos sobre el acorde que suena (raíz, quinta, tercera,
+  quinta, octava, quinta, tercera, quinta).
+- Eco ping-pong de 2 repeticiones en corcheas de la música, que llena el hueco hasta el
+  próximo agarre.
+- Racha 1–4: pluck limpio, registro medio y suave. Racha 5–9: filtro más abierto, una
+  octava arriba y más eco. Racha 10+: doble capa (sierras desafinadas + octava).
+- Al cortarse la racha, los ecos se apagan en 60 ms (sin clic). Un limitador suave en la
+  música evita que sature en racha 10.
+
+## HUD y récord
+
+- Los puntos y metros van sobre un cartel de madera roto con una liana.
+- El modo práctica (`--autoplay`, Momo juega solo) no guarda récord.

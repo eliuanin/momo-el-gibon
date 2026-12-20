@@ -53,10 +53,13 @@ var _rng := RandomNumberGenerator.new()
 ## "trampa": lo mismo pero para un panal, que NO hay que cachetear}.
 var consulta_avisos: Callable
 var _aviso_hecho := -1  # último cuarto de pulso del juego revisado
-# Cadena de tambores: después de cada PERFECTO suena un "ta-ka" de tambor
-# que lleva al próximo agarre, así los golpes quedan encadenados en ritmo.
-var _cadena_paso := -1000  # paso del último agarre perfecto
-var _cadena_racha := 0
+# Eco del PERFECTO: la nota del pluck se repite 2 veces en corcheas de la música
+# (ping-pong), así llena el hueco hasta el próximo agarre.
+var _eco_paso := -1000  # paso del último agarre perfecto
+var _eco_nota := 69
+var _eco_capa := 0
+var _eco_vol := 0.0
+var _eco_fb := 0.45
 var _aullido_lado := 1.0
 var _filtro := 0.0  # 1 = música apagada (pasa-bajos) por un agarre "casi"; baja sola
 var _lp := Vector2.ZERO
@@ -109,7 +112,7 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 		# Pasa-bajos breve cuando perdés el envión (agarre "casi").
 		_lp += (mus - _lp) * lerpf(1.0, 0.06, _filtro)
 		var m := _lp * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
-		salida[j] = Vector2(clampf(m.x, -1.0, 1.0), clampf(m.y, -1.0, 1.0))
+		salida[j] = Vector2(_limitar(m.x), _limitar(m.y))
 	_gen.push_buffer(salida)
 
 
@@ -139,6 +142,8 @@ func _mezclar() -> Vector2:
 		if p >= m.size():
 			_voces.remove_at(k)
 			continue
+		if v.size() > 5 and v[5] > 0.0:
+			v[2] = maxf(v[2] - v[5], 0.0)  # eco apagándose
 		var x: float = m[p] * v[2]
 		if v[4]:
 			el += x * (1.0 - maxf(v[3], 0.0))
@@ -187,20 +192,23 @@ func efecto(nombre: String, vol: float, paneo := 0.0) -> void:
 
 
 ## Dispara lo que toca en la semicorchea `paso` (4 por tiempo, loop de 16 tiempos).
-## Nota (MIDI) del perfecto número `n` de la racha: sube por el acorde que está
-## sonando en este compás (dos octavas), y arriba de todo va y viene.
+## Arpegio del PERFECTO: 8 pasos cíclicos sobre el acorde que suena ahora
+## (raíz, tercera, quinta, octava). Con racha de 5 salta una octava arriba.
+const ARPEGIO := [0, 2, 1, 2, 3, 2, 1, 2]
+const VOL_PERFECTO := [0.5, 0.58, 0.6]  # volumen del pluck por capa (sutil al principio)
+
+
 func nota_perfecto(n: int) -> int:
 	var compas := posmod(_paso_hecho, 64) / 16
-	var raiz: int = BAJOS[compas] + 12
-	var tonos := []
-	for octava in 2:
-		for iv in ACORDES[compas]:
-			tonos.append(raiz + 12 * octava + iv)
-	tonos.append(raiz + 24)
-	if n <= tonos.size():
-		return tonos[n - 1]
-	var vaiven := [4, 5, 6, 5]
-	return tonos[vaiven[(n - tonos.size() - 1) % vaiven.size()]]
+	var raiz: int = BAJOS[compas] + (36 if n >= 5 else 24)
+	var iv: Array = ACORDES[compas]
+	var tonos := [raiz, raiz + iv[1], raiz + iv[2], raiz + 12]
+	return tonos[ARPEGIO[(n - 1) % ARPEGIO.size()]]
+
+
+## Capa del pluck según la racha: 0 limpio, 1 más brillante, 2 doble y gordo.
+static func capa_perfecto(racha: int) -> int:
+	return 2 if racha >= 10 else (1 if racha >= 5 else 0)
 
 
 ## main.gd avisa un agarre "casi": la música se apaga 0,3 s como si perdieras el envión.
@@ -209,13 +217,24 @@ func envion_perdido() -> void:
 
 
 ## main.gd avisa cada PERFECTO (en el pulso entero `pulso`) con la racha que lleva.
-func perfecto(pulso: float, racha: int) -> void:
-	_cadena_paso = _paso_de(roundf(pulso))
-	_cadena_racha = racha
+func perfecto(pulso: float, racha: int, nota: int, vol: float) -> void:
+	_eco_paso = _paso_de(roundf(pulso))
+	_eco_nota = nota
+	_eco_capa = capa_perfecto(racha)
+	_eco_vol = vol
+	_eco_fb = 0.55 if racha >= 5 else 0.42
+
+
+## Se cortó la racha: no más ecos, y los que suenan se apagan rápido pero sin clic.
+func cortar_eco() -> void:
+	_eco_paso = -1000
+	for v in _voces:
+		if v.size() > 5:
+			v[5] = v[2] / (0.06 * RATE)  # se apaga en 60 ms
 
 
 func _disparar(paso: int) -> void:
-	_tambores_cadena(paso)
+	_eco(paso)
 	var s := posmod(paso, 64)
 	var tiempo := s / 4
 	var sub := s % 4
@@ -265,22 +284,29 @@ func _disparar(paso: int) -> void:
 			_tocar("redoble", 0.08 + 0.22 * crece, _rng.randf_range(-0.2, 0.2))
 
 
-## Redoble de tambor en semicorcheas entre un perfecto y el próximo agarre
-## ("ta-ka-ta-ka"), más tupido con más racha.
-func _tambores_cadena(paso: int) -> void:
-	var por_pulso := 4 * _factor
-	var d := paso - _cadena_paso
-	if d <= 0 or d >= por_pulso:
+## Repeticiones del pluck del PERFECTO en las corcheas que siguen (izquierda, derecha).
+func _eco(paso: int) -> void:
+	var d := paso - _eco_paso
+	if d != 2 and d != 4:
 		return
-	var semi := d * 4.0 / por_pulso  # posición en semicorcheas (0..4)
-	var en_semi := is_equal_approx(semi, roundf(semi))
-	if not en_semi and _cadena_racha < 10:
-		return  # fusas solo con racha de 10
-	if is_equal_approx(semi, 1.0) and _cadena_racha < 5:
-		return  # con poca racha deja respirar el primer golpe
-	var agudo := int(d) % 2 == 1
-	var vol := (0.24 if agudo else 0.27) * (0.7 if not en_semi else 1.0)
-	_tocar("tambor_agudo" if agudo else "tambor_medio", vol, 0.3 if agudo else -0.3, true)
+	var rep := d / 2
+	var m := pluck_nota(_eco_capa, _eco_nota)
+	if _voces.size() > 28:
+		_voces.remove_at(0)
+	_voces.append([m, 0, _eco_vol * pow(_eco_fb, rep), -0.45 if rep == 1 else 0.45, true, 0.0])
+
+
+var _plucks := {}
+
+
+## Pluck de la capa dada transpuesto a la nota MIDI (se guarda para no recalcular).
+func pluck_nota(capa: int, nota: int) -> PackedFloat32Array:
+	var clave := capa * 1000 + nota
+	if not _plucks.has(clave):
+		if not _plucks.has(capa * 1000):
+			_plucks[capa * 1000] = pluck(capa)
+		_plucks[clave] = _transponer(_plucks[capa * 1000], pow(2.0, (nota - 69) / 12.0))
+	return _plucks[clave]
 
 
 func _tocar(nombre: String, vol: float, paneo := 0.0, es_efecto := false) -> void:
@@ -302,8 +328,6 @@ func _armar_muestras() -> void:
 	_muestras["redoble"] = _redoble()
 	_muestras["bongo_agudo"] = _bongo(440.0)
 	_muestras["bongo_grave"] = _bongo(270.0)
-	_muestras["tambor_medio"] = tambor(210.0, _rng)
-	_muestras["tambor_agudo"] = tambor(330.0, _rng)
 	_muestras["aullido_0"] = _aullido(520.0)
 	_muestras["aullido_1"] = _aullido(640.0)
 	_muestras["aviso_izq"] = _bloque(700.0)
@@ -333,6 +357,15 @@ func _buffer(seg: float) -> PackedFloat32Array:
 	var b := PackedFloat32Array()
 	b.resize(int(seg * RATE))
 	return b
+
+
+## Limitador suave: por debajo de 0,8 no toca nada; arriba redondea en vez de
+## recortar, así el pluck + la música en racha 10 no saturan con clic.
+static func _limitar(x: float) -> float:
+	var ax := absf(x)
+	if ax <= 0.8:
+		return x
+	return signf(x) * (0.8 + 0.2 * tanh((ax - 0.8) / 0.2))
 
 
 static func _saturar(x: float, empuje: float) -> float:
@@ -517,21 +550,44 @@ func _grunido() -> PackedFloat32Array:
 	return b
 
 
-## Tambor de selva (tipo djembé): golpe con parche que baja de tono y chasquido de mano.
-## Es estático para que sfx.gd use el mismo sonido en el golpe del agarre.
-static func tambor(f: float, rng: RandomNumberGenerator, seg := 0.3) -> PackedFloat32Array:
+## Pluck de sinte estilo hard bounce / eurodance, afinado en La 440: sierra con
+## filtro pasa-bajos que se cierra rápido. Capa 0: limpio y suave. Capa 1: filtro más
+## abierto (más brillante). Capa 2: además dos sierras desafinadas y octava arriba.
+static func pluck(capa: int) -> PackedFloat32Array:
 	var b := PackedFloat32Array()
-	b.resize(int(seg * RATE))
-	var fase := 0.0
-	var prev := 0.0
+	b.resize(int(0.32 * RATE))
+	var fases := [0.0, 0.0, 0.0]
+	var lp := 0.0
+	var lp2 := 0.0
+	var abre: float = [0.18, 0.35, 0.45][capa]
 	for i in b.size():
 		var t := i / RATE
-		fase += TAU * f * (1.0 + 0.6 * exp(-t * 60.0)) / RATE
-		var cuerpo := sin(fase) + 0.35 * sin(fase * 2.32) * exp(-t * 30.0)
+		fases[0] += 440.0 / RATE
+		fases[1] += 440.0 * 1.008 / RATE
+		fases[2] += 880.0 * 0.996 / RATE
+		var x: float = 2.0 * fposmod(fases[0], 1.0) - 1.0
+		if capa == 2:
+			x = (x + (2.0 * fposmod(fases[1], 1.0) - 1.0) + 0.6 * (2.0 * fposmod(fases[2], 1.0) - 1.0)) / 2.2
+		var corte := 0.02 + abre * exp(-t * 18.0)  # el filtro se cierra: "pluck"
+		lp += corte * (x - lp)
+		lp2 += corte * (lp - lp2)
+		b[i] = lp2 * exp(-t * 9.0) * minf(t * 3000.0, 1.0) * 0.9
+	return b
+
+
+## Snap del acierto: transiente brillante de 40 ms, sin graves (no pisa el bombo).
+static func snap(rng: RandomNumberGenerator) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(0.04 * RATE))
+	var prev := 0.0
+	var prev2 := 0.0
+	for i in b.size():
+		var t := i / RATE
 		var x := rng.randf_range(-1.0, 1.0)
-		var mano := (x - prev) * exp(-t * 120.0) * 0.6
+		var agudo := x - 2.0 * prev + prev2  # pasa-altos: solo brillo
+		prev2 = prev
 		prev = x
-		b[i] = _saturar((cuerpo * exp(-t * 14.0) + mano) * 0.9, 1.6)
+		b[i] = (agudo * 0.25 + sin(TAU * 3520.0 * t) * 0.35) * exp(-t * 110.0)
 	return b
 
 
@@ -568,19 +624,11 @@ static func _transponer(m: PackedFloat32Array, factor: float) -> PackedFloat32Ar
 
 ## Arma un .wav de muestra (sin el juego) para escuchar la música: va pasando
 ## por los 3 niveles de intensidad al tempo de juego que se le pase.
-## Con `con_agarres` simula un PERFECTO en cada pulso (tambor del agarre + cadena).
+## Con `con_agarres` simula un PERFECTO en cada pulso (snap + pluck con eco).
 func exportar_wav(ruta: String, seg_pulso: float, pulsos_por_nivel: int, con_agarres := false) -> void:
 	if _muestras.is_empty():
 		_armar_muestras()
-	# El golpe del agarre sube por la pentatónica de La, como en el juego.
-	var sfx_tmp: Node = load("res://scripts/sfx.gd").new()
-	var base: AudioStreamWAV = sfx_tmp._chime()
-	sfx_tmp.free()
-	var crudo := base.data
-	var base_m := PackedFloat32Array()
-	base_m.resize(crudo.size() / 2)
-	for k in base_m.size():
-		base_m[k] = crudo.decode_s16(k * 2) / 32000.0
+	var golpe := snap(_rng)
 	var ultimo_pulso := -1
 	volumen = 1.0
 	_voces.clear()
@@ -596,16 +644,18 @@ func exportar_wav(ruta: String, seg_pulso: float, pulsos_por_nivel: int, con_aga
 		if con_agarres and int(pulso) > ultimo_pulso:
 			ultimo_pulso = int(pulso)
 			var racha := ultimo_pulso + 1
-			perfecto(float(ultimo_pulso), racha)
 			var nota := nota_perfecto(racha)
-			_voces.append([_transponer(base_m, pow(2.0, (nota - 69) / 12.0)), 0, 0.8, 0.0, true])
+			var vol: float = VOL_PERFECTO[capa_perfecto(racha)]
+			perfecto(float(ultimo_pulso), racha, nota, vol)
+			_voces.append([golpe, 0, 0.8, 0.0, true])
+			_voces.append([pluck_nota(capa_perfecto(racha), nota), 0, vol, 0.0, true, 0.0])
 		var paso := _paso_de(pulso)
 		while paso > _paso_hecho:
 			_paso_hecho += 1
 			_disparar(_paso_hecho)
 		var m := _mezclar() * GANANCIA + _ef * 0.85 * GANANCIA
-		datos.encode_s16(i * 4, int(clampf(m.x, -1.0, 1.0) * 30000.0))
-		datos.encode_s16(i * 4 + 2, int(clampf(m.y, -1.0, 1.0) * 30000.0))
+		datos.encode_s16(i * 4, int(_limitar(m.x) * 30000.0))
+		datos.encode_s16(i * 4 + 2, int(_limitar(m.y) * 30000.0))
 	var w := AudioStreamWAV.new()
 	w.format = AudioStreamWAV.FORMAT_16_BITS
 	w.mix_rate = int(RATE)

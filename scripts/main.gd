@@ -338,12 +338,16 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	elif perfecto:
 		impulso = mini(impulso + 1, IMPULSO_MAX)
 		racha += 1
-		# Golpe afinado que sube por el acorde de la música con cada perfecto seguido, y la
-		# música lo encadena con un "ta-ka" de tambor hasta el próximo agarre.
-		sfx.play("perfecto", pow(2.0, (musica.nota_perfecto(racha) - 69) / 12.0), 3.0 if racha >= RACHA_TENSA else 0.0)
+		# Snap brillante + pluck de sinte con la nota del arpegio sobre el acorde de la
+		# música; la música lo repite en eco (corcheas) hasta el próximo agarre.
+		var nota := musica.nota_perfecto(racha)
+		var capa := Musica.capa_perfecto(racha)
+		var vol: float = Musica.VOL_PERFECTO[capa]
+		sfx.play("snap")
+		sfx.play("pluck%d" % capa, pow(2.0, (nota - 69) / 12.0), linear_to_db(vol))
+		musica.perfecto(compas + roundf(duracion * bpm / 60.0), racha, nota, vol)
 		if racha >= RACHA_TENSA:
 			lineas = 1.0  # líneas de velocidad en los bordes
-		musica.perfecto(compas + roundf(duracion * bpm / 60.0), racha)
 		_feedback("¡PERFECTO!", Color(1.0, 0.9, 0.3))
 		if racha >= RACHA_PALPITO:
 			# ¡Pac! La pantalla late, más fuerte cuanto más larga la racha.
@@ -633,11 +637,13 @@ func _animar_casco(delta: float) -> void:
 func _terminar() -> void:
 	estado = Estado.FIN
 	tiempo_fin = 0.0
-	var record := puntaje > mejor
+	# El modo práctica (Momo juega solo) no cuenta para el récord.
+	var record := puntaje > mejor and not autoplay
 	if record:
 		mejor = puntaje
-	mejor_distancia = maxf(mejor_distancia, distancia)
-	_guardar_record()
+	if not autoplay:
+		mejor_distancia = maxf(mejor_distancia, distancia)
+		_guardar_record()
 	btn_ruedita.visible = true
 	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n\nTocá ◀ o ▶ para volver a jugar" % [
 		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor)]
@@ -917,6 +923,8 @@ func _actualizar_racha(delta: float) -> void:
 	if destello:
 		destello.color = Color(1.0, 0.95, 0.75, 0.22 * p)
 	var en_racha := estado == Estado.BALANCEO and racha >= RACHA_MEDIA
+	if racha < racha_antes:
+		musica.cortar_eco()  # el eco del perfecto se apaga suave
 	if racha_antes >= RACHA_MEDIA and racha < racha_antes:
 		chispas.restart()  # la estela se corta seca
 		lineas = 0.0
@@ -1265,8 +1273,15 @@ func _crear_hud() -> void:
 	destello.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	destello.color = Color(1, 1, 1, 0)
 	hud.add_child(destello)
-	lbl_dist = _label(Vector2(6, 4), HORIZONTAL_ALIGNMENT_LEFT, 12)
-	lbl_metros = _label(Vector2(6, 19), HORIZONTAL_ALIGNMENT_LEFT, 9)
+	# Cartel de madera roto, con una liana, detrás de los puntos.
+	var cartel := Control.new()
+	cartel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cartel.size = Vector2(100, 44)
+	cartel.draw.connect(_dibujar_cartel.bind(cartel))
+	hud.add_child(cartel)
+	lbl_dist = _label(Vector2(9, 5), HORIZONTAL_ALIGNMENT_LEFT, 12)
+	lbl_metros = _label(Vector2(9, 20), HORIZONTAL_ALIGNMENT_LEFT, 9)
+	lbl_metros.label_settings.font_color = Color(1.0, 0.92, 0.7)
 	lbl_racha = _label(Vector2(6, 4), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_combo = _label(Vector2(6, 17), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_centro = _label(Vector2(0, 60), HORIZONTAL_ALIGNMENT_CENTER, 12)
@@ -1394,6 +1409,46 @@ func _guardar_ajustes() -> void:
 	cf.set_value("sonido", "musica", slider_musica.value)
 	cf.set_value("sonido", "efectos", slider_efectos.value)
 	cf.save("user://ajustes.cfg")
+
+
+## Tabla de madera rota (esquina partida abajo a la derecha), con vetas, dos clavos
+## y una liana que la cruza y cuelga con hojitas. Pixelada, como el resto del HUD.
+func _dibujar_cartel(c: Control) -> void:
+	var madera := Color(0.47, 0.29, 0.14)
+	var oscura := Color(0.27, 0.15, 0.07)
+	var clara := Color(0.6, 0.4, 0.2)
+	var tabla := PackedVector2Array([
+		Vector2(3, 3), Vector2(80, 2), Vector2(83, 10), Vector2(81, 22),
+		Vector2(76, 25), Vector2(78, 29), Vector2(71, 33), Vector2(64, 31),  # parte rota
+		Vector2(58, 36), Vector2(4, 35), Vector2(2, 20)])
+	var borde := PackedVector2Array()
+	for v in tabla:
+		borde.append(v + (v - Vector2(42, 19)).normalized() * 1.5)
+	c.draw_colored_polygon(borde, oscura)
+	c.draw_colored_polygon(tabla, madera)
+	# Vetas de la madera.
+	for y in [10, 17, 24, 30]:
+		var largo := 74.0 if y < 25 else 52.0
+		c.draw_line(Vector2(6, y), Vector2(6 + largo, y + (1 if y % 2 == 0 else -1)), oscura, 1.0)
+	c.draw_line(Vector2(5, 6), Vector2(78, 5), clara, 1.0)
+	# Grieta de la rotura.
+	c.draw_polyline(PackedVector2Array([Vector2(71, 33), Vector2(68, 27), Vector2(72, 22), Vector2(69, 16)]), oscura, 1.0)
+	# Clavos.
+	for p in [Vector2(7, 8), Vector2(76, 7)]:
+		c.draw_rect(Rect2(p, Vector2(2, 2)), Color(0.75, 0.75, 0.7))
+	# Liana: cruza la tabla en diagonal, cuelga por la izquierda y tiene hojitas.
+	var verde := Color(0.25, 0.6, 0.2)
+	var verde_osc := Color(0.12, 0.35, 0.1)
+	var liana := PackedVector2Array([Vector2(0, 4), Vector2(20, 8), Vector2(44, 5), Vector2(62, 9), Vector2(92, 2)])
+	c.draw_polyline(liana, verde_osc, 3.0)
+	c.draw_polyline(liana, verde, 1.0)
+	var cuelga := PackedVector2Array([Vector2(3, 3), Vector2(1, 14), Vector2(3, 26), Vector2(1, 40)])
+	c.draw_polyline(cuelga, verde_osc, 3.0)
+	c.draw_polyline(cuelga, verde, 1.0)
+	for h in [[Vector2(20, 8), 1.0], [Vector2(54, 7), -1.0], [Vector2(2, 18), 1.0], [Vector2(2, 34), -1.0]]:
+		var p: Vector2 = h[0]
+		var sx: float = h[1]
+		c.draw_colored_polygon(PackedVector2Array([p, p + Vector2(5 * sx, -3), p + Vector2(7 * sx, 1)]), verde)
 
 
 func _label(pos: Vector2, align: HorizontalAlignment, size: int) -> Label:

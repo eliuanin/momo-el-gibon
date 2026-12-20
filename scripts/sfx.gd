@@ -12,7 +12,10 @@ var volumen := 1.0  # lo elige el jugador con la ruedita (0..1)
 func _ready() -> void:
 	_add("pac", _pac())
 	_add("raspon", _raspon())
-	_add("perfecto", _chime())
+	# PERFECTO: snap brillante + pluck de sinte (3 capas según la racha), de musica.gd.
+	_add("snap", _wav(Musica.snap(RandomNumberGenerator.new())))
+	for capa in 3:
+		_add("pluck%d" % capa, _wav(Musica.pluck(capa)))
 	_add("aire", _whoosh())
 	_add("caida", _fall())
 	_add("boing", _boing())
@@ -77,27 +80,6 @@ func _pac() -> AudioStreamWAV:
 	return _wav(s)
 
 
-
-## Perfecto: marimba de madera afinada en La (440 Hz); main.gd la lleva a la nota del
-## acorde que suena en la música (una octava más grave que antes).
-func _chime() -> AudioStreamWAV:
-	var n := int(0.4 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	var fase := 0.0
-	var prev := 0.0
-	for i in n:
-		var x := float(i) / RATE
-		fase += TAU * 440.0 / RATE
-		# Barra de madera: fundamental larga + armónico 4 que se apaga rápido.
-		var barra := sin(fase) * exp(-x * 7.0) + 0.35 * sin(fase * 4.0) * exp(-x * 30.0) + 0.12 * sin(fase * 9.9) * exp(-x * 60.0)
-		var r := rng.randf_range(-1.0, 1.0)
-		var mazo := (r - prev) * exp(-x * 250.0) * 0.35  # golpecito del mazo
-		prev = r
-		s[i] = (barra * 0.6 + mazo) * minf(x * 800.0, 1.0)
-	return _wav(s)
 
 
 ## Resbalón: raspón de manos contra la corteza que se apaga, con un tono que cae.
