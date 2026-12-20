@@ -273,3 +273,28 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   FOV +5 y líneas de velocidad. Cartel "¡ESTAMPIDA! ¡A CORRER!" al empezar y
   "¡TE ESCAPASTE! +200 pts" al terminar. Los carteles de evento no se pisan con un
   PERFECTO o BIEN durante 1,2 s.
+
+## Pack 2: cocodrilo, audio que arma la canción y banana de racha (20/12)
+
+- **Cartel del cocodrilo:** caja negra con borde amarillo (#FAD133) y dientes blancos en
+  zigzag arriba y abajo (una mandíbula). El texto "¡COCO!" alterna verde (#73FF59) y rojo
+  (#FF4033), late y tiembla. Va fijo abajo, del lado del charco, para no tapar los
+  anillos. Abajo de ese lado se prende un brillo rojo. Si vienen dos cocodrilos seguidos,
+  el cartel es solo del más cercano (no se apilan). El aviso de texto ahora es rojo.
+- **La música se arma con la racha:**
+  - 0–2: pelada (bombo, bajo, riff mínimo, clap atrás, sin hat abierto).
+  - 3–4: entran hats y percusión de selva suave.
+  - 5+: hats en semicorcheas, bongós, riff completo, monos; 10+: modo tenso.
+- **Sonidos:**
+  - PERFECTO: pluck más cálido y redondo (filtro más cerrado, cuerpo de seno), siempre en
+    la zona media sobre el acorde; snap más suave.
+  - BIEN: golpe de conga apagado afinado a un tono del acorde.
+  - Cachetazo: slap de conga seco + "plop" de mono, afinados a la raíz del acorde; en
+    racha 5+ siguen la nota del riff que está sonando. La risita queda más atrás.
+- **Mezcla:** la música baja ~100 ms con el cachetazo y con los avisos críticos (gruñido
+  del cocodrilo, zumbido del panal). Gritos de la estampida más atrás. Limitador del
+  Master: techo −1 dB, release 0,12 s.
+- **Banana de racha** (reemplaza el texto "Racha N"): apagada (0–2), brillante con
+  contorno negro y saltito en cada agarre (3–4), dorada con destellos latiendo con el
+  bombo (5–9), naranja-roja en llamas con sacudón (10+). Al perder la racha vuelve de
+  golpe a la apagada con una sacudida corta. El combo bajó un renglón para dejarle lugar.

@@ -10,24 +10,28 @@ var volumen := 1.0  # lo elige el jugador con la ruedita (0..1)
 
 
 func _ready() -> void:
-	# Limitador en la salida: pluck + cachetazo + música juntos no saturan.
+	# Limitador suave en la salida (Master): bombo + eco + cachetazo en racha 10+
+	# no saturan. Release largo para que no "bombee".
 	if AudioServer.get_bus_effect_count(0) == 0:
 		var lim := AudioEffectHardLimiter.new()
-		lim.ceiling_db = -0.5
+		lim.ceiling_db = -1.0
+		lim.pre_gain_db = -1.0
+		lim.release = 0.12
 		AudioServer.add_bus_effect(0, lim)
-	_add("pac", _pac())
+	# Todo afinado en La para transponerlo a la nota del acorde que suena.
+	_add("conga", _wav(Musica.conga(0)))  # BIEN: golpe sordo
+	_add("slap", _wav(Musica.conga(1)))  # cachetazo: slap de conga
+	_add("plop", _wav(Musica.plop()))  # cachetazo: plop de mono
 	_add("raspon", _raspon())
 	# PERFECTO: snap brillante + pluck de sinte (3 capas según la racha), de musica.gd.
 	_add("snap", _wav(Musica.snap(RandomNumberGenerator.new())))
 	for capa in 3:
 		_add("pluck%d" % capa, _wav(Musica.pluck(capa)))
-	_add("pluck_golpe", _wav(Musica.pluck(3)))  # acento del cachetazo
 	_add("aire", _whoosh())
 	_add("caida", _fall())
 	_add("boing", _boing())
 	_add("trueno", _trueno())
 	_add("nam", _nam())
-	_add("plac", _plac())
 	_add("risa", _risa())
 
 
@@ -71,19 +75,6 @@ func _tone(freq: float, dur: float, vol: float, slide: float) -> AudioStreamWAV:
 	return _wav(s)
 
 
-func _pac() -> AudioStreamWAV:
-	var n := int(0.12 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	var phase := 0.0
-	for i in n:
-		var t := float(i) / n
-		phase += TAU * lerpf(420.0, 160.0, t) / RATE
-		var noise := rng.randf_range(-1.0, 1.0) * pow(1.0 - t, 8.0)
-		s[i] = (sin(phase) * pow(1.0 - t, 3.0) * 0.7 + noise * 0.5) * 0.8
-	return _wav(s)
 
 
 
@@ -126,23 +117,6 @@ func _fall() -> AudioStreamWAV:
 	return _tone(700.0, 0.7, 0.3, -550.0)
 
 
-## "¡PLAC!" del cachetazo: chasquido seco con un golpecito grave abajo.
-func _plac() -> AudioStreamWAV:
-	var n := int(0.14 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 11
-	var phase := 0.0
-	var prev := 0.0
-	for i in n:
-		var t := float(i) / n
-		var ruido := rng.randf_range(-1.0, 1.0)
-		var agudo := ruido - prev  # ruido "afilado" (sin graves)
-		prev = ruido
-		phase += TAU * lerpf(260.0, 110.0, t) / RATE
-		s[i] = (agudo * pow(1.0 - t, 12.0) * 0.8 + sin(phase) * pow(1.0 - t, 4.0) * 0.6) * 0.9
-	return _wav(s)
 
 
 

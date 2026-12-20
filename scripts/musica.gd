@@ -62,6 +62,10 @@ var _eco_vol := 0.0
 var _eco_fb := 0.45
 var _aullido_lado := 1.0
 var estampida := false  # main.gd: en la estampida se refuerza la percusión
+var racha_actual := 0  # main.gd: con la racha se van sumando capas ("se arma la canción")
+var _duck := 0.0  # 1 = la música se corre un toque para dejar pasar un golpe/aviso
+var _ultima_riff := 69  # última nota del riff que sonó (el cachetazo la sigue en racha)
+const CRITICOS := ["grunido", "zumbido"]  # avisos que corren la música (ducking)
 var _filtro := 0.0  # 1 = música apagada (pasa-bajos) por un agarre "casi"; baja sola
 var _lp := Vector2.ZERO
 
@@ -112,7 +116,8 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 		var mus := _mezclar()
 		# Pasa-bajos breve cuando perdés el envión (agarre "casi").
 		_lp += (mus - _lp) * lerpf(1.0, 0.06, _filtro)
-		var m := _lp * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
+		_duck = maxf(_duck - 1.0 / (0.1 * RATE), 0.0)  # ~100 ms
+		var m := _lp * (1.0 - 0.4 * _duck) * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
 		salida[j] = Vector2(_limitar(m.x), _limitar(m.y))
 	_gen.push_buffer(salida)
 
@@ -201,13 +206,12 @@ const VOL_PERFECTO := [0.5, 0.58, 0.6]  # volumen del pluck por capa (sutil al p
 
 func nota_perfecto(n: int) -> int:
 	var compas := posmod(_paso_hecho, 64) / 16
-	var raiz: int = BAJOS[compas] + (36 if n >= 5 else 24)
+	var raiz: int = BAJOS[compas] + 24  # zona media: redondo, no chilla
 	var iv: Array = ACORDES[compas]
 	var tonos := [raiz, raiz + iv[1], raiz + iv[2], raiz + 12]
 	return tonos[ARPEGIO[(n - 1) % ARPEGIO.size()]]
 
 
-## Capa 3 (en pluck): versión percusiva y explosiva para el acento del cachetazo.
 ## Capa del pluck según la racha: 0 limpio, 1 más brillante, 2 doble y gordo.
 static func capa_perfecto(racha: int) -> int:
 	return 2 if racha >= 10 else (1 if racha >= 5 else 0)
@@ -216,6 +220,31 @@ static func capa_perfecto(racha: int) -> int:
 ## main.gd avisa un agarre "casi": la música se apaga 0,3 s como si perdieras el envión.
 func envion_perdido() -> void:
 	_filtro = 1.0
+
+
+## Ducking: la música baja un poco ~100 ms para que el golpe o el aviso se entienda.
+func duck() -> void:
+	_duck = 1.0
+
+
+## Nota para el cachetazo: en racha 5+ sigue al riff (se funde con la canción);
+## si no, la raíz del acorde. Queda en la zona media (MIDI 52..64).
+func nota_cachetazo() -> int:
+	var compas := posmod(_paso_hecho, 64) / 16
+	var n: int = _ultima_riff if racha_actual >= 5 else BAJOS[compas] + 12
+	while n > 64:
+		n -= 12
+	while n < 52:
+		n += 12
+	return n
+
+
+## Nota del BIEN: tono del acorde actual, grave y sordo (zona MIDI 52..64).
+func nota_bien(n: int) -> int:
+	var nota := nota_perfecto(maxi(n, 1)) - 12
+	while nota > 64:
+		nota -= 12
+	return nota
 
 
 ## main.gd avisa cada PERFECTO (en el pulso entero `pulso`) con la racha que lleva.
@@ -245,22 +274,35 @@ func _disparar(paso: int) -> void:
 	var n1 := nivel >= 0.5
 	var n2 := nivel >= 1.5
 
+	var pelada := racha_actual < 3 and not n1 and not estampida
+
 	# --- Base, siempre: bombo en cada tiempo, bajo rebotando en el contratiempo ---
+	# Sin racha suena pelada: sin hat abierto y con el clap más atrás.
 	if sub == 0:
 		_tocar("bombo", 0.75 if n2 else 0.65)
 	if sub == 2:
 		_tocar("bajo_%d" % bajo, 0.42)
-		_tocar("hat_abierto", 0.16, 0.25)
+		if not pelada:
+			_tocar("hat_abierto", 0.16, 0.25)
 	if sub == 3 and (n1 or tiempo % 2 == 1):
 		_tocar("bajo_%d" % (bajo + 12), 0.22)  # rebote de octava
 	if sub == 0 and tiempo % 2 == 1:
-		_tocar("clap", 0.4)
+		_tocar("clap", 0.28 if pelada else 0.4)
+	# --- Racha 3 y 4: entran hats y percusión de selva suave ---
+	if not pelada and not n1:
+		if sub == 2:
+			_tocar("hat", 0.09, -0.35)
+		if sub == 3:
+			_tocar("bongo_agudo", 0.13, 0.45)
+		if sub == 1 and tiempo % 2 == 1:
+			_tocar("bongo_grave", 0.15, -0.45)
 	# Riff de supersaw en corcheas (pelado en el nivel 0, completo desde la racha de 5).
 	if sub % 2 == 0:
 		var i := tiempo * 2 + sub / 2
 		var nota: int = RIFF[i]
 		if nota >= 0 and (n1 or RIFF_BASE[i % 8] == 1):
-			_tocar("stab_%d" % nota, 0.2, 0.15 if i % 2 == 0 else -0.15)
+			_tocar("stab_%d" % nota, 0.14 if pelada else 0.2, 0.15 if i % 2 == 0 else -0.15)
+			_ultima_riff = nota
 
 	# --- Racha de 5: hats, bongós bien al frente y monos aullando ---
 	if n1:
@@ -326,6 +368,8 @@ func _tocar(nombre: String, vol: float, paneo := 0.0, es_efecto := false) -> voi
 		return
 	if _voces.size() > 28:
 		_voces.remove_at(0)
+	if es_efecto and nombre in CRITICOS:
+		_duck = 1.0
 	_voces.append([m, 0, vol, paneo, es_efecto])
 
 
@@ -572,10 +616,9 @@ static func pluck(capa: int) -> PackedFloat32Array:
 	var fases := [0.0, 0.0, 0.0]
 	var lp := 0.0
 	var lp2 := 0.0
-	var abre: float = [0.18, 0.35, 0.45, 0.6][capa]
-	var caida: float = 16.0 if capa == 3 else 9.0
-	var r := RandomNumberGenerator.new()
-	r.seed = 21
+	# Filtro más cerrado que antes: tecla brillante pero redonda, sin filo arriba.
+	var abre: float = [0.11, 0.17, 0.22][capa]
+	var caida := 9.0
 	for i in b.size():
 		var t := i / RATE
 		fases[0] += 440.0 / RATE
@@ -584,12 +627,53 @@ static func pluck(capa: int) -> PackedFloat32Array:
 		var x: float = 2.0 * fposmod(fases[0], 1.0) - 1.0
 		if capa >= 2:
 			x = (x + (2.0 * fposmod(fases[1], 1.0) - 1.0) + 0.6 * (2.0 * fposmod(fases[2], 1.0) - 1.0)) / 2.2
-		if capa == 3:
-			x += r.randf_range(-1.0, 1.0) * exp(-t * 90.0) * 0.8  # golpe explosivo
+		x = x * 0.6 + sin(TAU * fases[0]) * 0.5  # cuerpo de seno: más cálido
 		var corte := 0.02 + abre * exp(-t * 18.0)  # el filtro se cierra: "pluck"
 		lp += corte * (x - lp)
 		lp2 += corte * (lp - lp2)
 		b[i] = lp2 * exp(-t * caida) * minf(t * 3000.0, 1.0) * 0.9
+	return b
+
+
+## Conga afinada en La3 (MIDI 57), para transponer a la nota del acorde.
+## tipo 0: golpe apagado y sordo (BIEN). tipo 1: slap seco con pegada (cachetazo).
+static func conga(tipo: int) -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int((0.16 if tipo == 0 else 0.13) * RATE))
+	var r := RandomNumberGenerator.new()
+	r.seed = 31 + tipo
+	var fase := 0.0
+	var fase2 := 0.0
+	var lp := 0.0
+	var prev := 0.0
+	for i in b.size():
+		var t := i / RATE
+		var f := 220.0 * (1.0 + 0.35 * exp(-t * 60.0))  # el parche se estira y baja
+		fase += f / RATE
+		fase2 += f * 1.59 / RATE
+		var ruido := r.randf_range(-1.0, 1.0)
+		if tipo == 0:
+			lp += 0.12 * (ruido - lp)
+			b[i] = (sin(TAU * fase) * 0.8 + lp * 0.6 * exp(-t * 80.0)) * exp(-t * 26.0) * minf(t * 4000.0, 1.0) * 0.8
+		else:
+			var hp := ruido - prev  # chasquido de la palma
+			prev = ruido
+			lp += 0.35 * (hp - lp)
+			var cuerpo := sin(TAU * fase) * 0.7 + sin(TAU * fase2) * 0.3
+			b[i] = (cuerpo * exp(-t * 32.0) + lp * 1.1 * exp(-t * 70.0)) * minf(t * 4000.0, 1.0) * 0.85
+	return b
+
+
+## "¡Plop!" cómico de mono afinado en La4 (MIDI 69): globito que sube y se corta.
+static func plop() -> PackedFloat32Array:
+	var b := PackedFloat32Array()
+	b.resize(int(0.09 * RATE))
+	var fase := 0.0
+	for i in b.size():
+		var t := i / RATE
+		var u := t / 0.09
+		fase += 440.0 * lerpf(0.75, 1.6, sqrt(u)) / RATE
+		b[i] = sin(TAU * fase) * sin(PI * minf(u * 1.4, 1.0)) * 0.55
 	return b
 
 
@@ -605,7 +689,7 @@ static func snap(rng: RandomNumberGenerator) -> PackedFloat32Array:
 		var agudo := x - 2.0 * prev + prev2  # pasa-altos: solo brillo
 		prev2 = prev
 		prev = x
-		b[i] = (agudo * 0.25 + sin(TAU * 3520.0 * t) * 0.35) * exp(-t * 110.0)
+		b[i] = (agudo * 0.15 + sin(TAU * 2200.0 * t) * 0.2) * exp(-t * 120.0)
 	return b
 
 
@@ -685,6 +769,7 @@ func exportar_wav(ruta: String, seg_pulso: float, pulsos_por_nivel: int, con_aga
 	for i in total:
 		var pulso := i / RATE / seg_pulso
 		nivel = float(mini(int(pulso / pulsos_por_nivel), 2))
+		racha_actual = [0, 5, 10][int(nivel)]
 		if con_agarres and int(pulso) > ultimo_pulso:
 			ultimo_pulso = int(pulso)
 			var racha := ultimo_pulso + 1

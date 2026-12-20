@@ -131,6 +131,8 @@ var estampida_desde := -1  # agarre en que arranca (incluye el aviso)
 var estampida_hasta := -1
 var bpm_mult := 1.0
 var proximo_grito := 0
+var banana_salto := 0.0  # saltito de la banana al sumar racha
+var banana_sacudon := 0.0  # sacudida corta al perder la racha
 var cartel_t := 0.0  # tiempo que un cartel de evento no se deja pisar
 
 var rng := RandomNumberGenerator.new()
@@ -363,7 +365,7 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 		var nota := musica.nota_perfecto(racha)
 		var capa := Musica.capa_perfecto(racha)
 		var vol: float = Musica.VOL_PERFECTO[capa]
-		sfx.play("snap")
+		sfx.play("snap", 1.0, -4.0)
 		sfx.play("pluck%d" % capa, pow(2.0, (nota - 69) / 12.0), linear_to_db(vol))
 		musica.perfecto(compas + roundf(duracion * bpm / 60.0), racha, nota, vol)
 		if racha >= RACHA_TENSA:
@@ -382,7 +384,8 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 		racha += 1
 		_feedback("BIEN", Color(0.7, 0.9, 1.0), 0.6, true)
 	if not perfecto and not casi:
-		sfx.play("pac")
+		# BIEN: golpe de conga apagado, afinado a un tono del acorde.
+		sfx.play("conga", pow(2.0, (musica.nota_bien(racha) - 57) / 12.0), -3.0)
 	var pos_antes := momo.position
 	var rot_antes := momo.rotation
 	var mano_l_antes := momo.hand_l.global_position
@@ -721,6 +724,7 @@ func _actualizar_musica(delta: float) -> void:
 		elif racha >= RACHA_MEDIA:
 			intensidad = 1
 	musica.estampida = evento == Evento.ESTAMPIDA
+	musica.racha_actual = racha if estado == Estado.BALANCEO else 0
 	musica.actualizar(pulso, seg, intensidad, delta)
 
 
@@ -814,7 +818,7 @@ func _revisar_eventos() -> void:
 	if evento == Evento.ESTAMPIDA and agarres_total >= proximo_grito:
 		# Monos gritando a los costados cada 3 o 4 ramas.
 		var gritos := ["aullido_0", "aullido_1", "chiflido", "risotada"]
-		musica.efecto(gritos[rng.randi() % gritos.size()], 0.5, rng.randf_range(0.5, 0.9) * (-1.0 if rng.randf() < 0.5 else 1.0))
+		musica.efecto(gritos[rng.randi() % gritos.size()], 0.38, rng.randf_range(0.5, 0.9) * (-1.0 if rng.randf() < 0.5 else 1.0))
 		proximo_grito = agarres_total + rng.randi_range(3, 4)
 
 
@@ -1060,6 +1064,12 @@ func _actualizar_racha(delta: float) -> void:
 			destello.color = Color(0.9, 0.93, 1.0, 0.7)  # relámpago: flash fuerte 2 cuadros
 			flash_cuadros -= 1
 	var en_racha := estado == Estado.BALANCEO and racha >= RACHA_MEDIA
+	if racha > racha_antes:
+		banana_salto = 1.0
+	elif racha < racha_antes and racha_antes > 0:
+		banana_sacudon = 1.0
+	banana_salto = maxf(banana_salto - delta * 6.0, 0.0)
+	banana_sacudon = maxf(banana_sacudon - delta / 0.25, 0.0)
 	if racha < racha_antes:
 		musica.cortar_eco()  # el eco del perfecto se apaga suave
 	if racha_antes >= RACHA_MEDIA and racha < racha_antes:
@@ -1258,7 +1268,7 @@ func _actualizar_bichos() -> void:
 		if b.actualizar(r, aviso_b, BICHO_SALIDA * duracion):
 			if b.es_coco():
 				musica.efecto("grunido", 0.8, 0.9 * b.lado)  # gruñido grave del lado del cocodrilo
-				_feedback("¡COCODRILO!  " + ("◀ A" if b.lado < 0 else "D ▶"), Color(0.45, 1.0, 0.35), 1.2)
+				_feedback("¡COCODRILO!  " + ("◀ A" if b.lado < 0 else "D ▶"), Color(1.0, 0.25, 0.2), 1.2)
 			else:
 				musica.efecto("hojas", 0.5, 0.9 * b.lado)  # suena del lado del bicho
 		if b.fase == Bicho.Fase.AFUERA:
@@ -1307,11 +1317,13 @@ func _cachetazo(lado: int) -> void:
 		b.golpear()
 		combo += 1
 		perdidos_seguidos = 0
-		sfx.play("plac", 1.0 + 0.04 * mini(combo, 15), 5.0)  # al frente, con pegada
-		# Acento afinado al acorde, hermano del pluck del PERFECTO: sigue la frase.
-		var nota := musica.nota_perfecto(maxi(racha, 1) + 1)
-		sfx.play("pluck_golpe", pow(2.0, (nota - 69) / 12.0), -1.0)
-		get_tree().create_timer(0.12).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10)))
+		# Slap de conga seco al frente + "plop" de mono, afinados a la canción.
+		musica.duck()
+		var nota := musica.nota_cachetazo()
+		sfx.play("slap", pow(2.0, (nota - 57) / 12.0), 3.0)
+		var nota_plop := nota + (19 if racha >= RACHA_MEDIA else 12)  # quinta/octava arriba
+		get_tree().create_timer(0.05).timeout.connect(func(): sfx.play("plop", pow(2.0, (nota_plop - 69) / 12.0), -5.0))
+		get_tree().create_timer(0.14).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10), -6.0))
 		var perfecto := absf(c.restante) <= ventana_perfecto()
 		_texto("¡PLAC!" if not perfecto else "¡PLAC! ★", b.punto_golpe() + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.3))
 		var risa := "jaja" if combo < 4 else ("jajaja" if combo < 8 else "¡JAJAJAJA!")
@@ -1358,6 +1370,18 @@ func _dibujar_textos() -> void:
 ## Anillo rojo que se cierra sobre cada bicho que asoma, con la tecla al costado.
 func _dibujar_anillos_bichos() -> void:
 	var fuente := ThemeDB.fallback_font
+	# Si hay dos cocodrilos seguidos, el cartel grande es solo del más cercano.
+	var coco_cartel: Bicho = null
+	var coco_r := INF
+	for i in ramas.size():
+		var bc: Bicho = ramas[i].bicho
+		if bc != null and bc.es_coco() and (bc.fase == Bicho.Fase.AFUERA or bc.fase == Bicho.Fase.AVISO):
+			var rr := _restante_bicho(i)
+			if rr < coco_r:
+				coco_r = rr
+				coco_cartel = bc
+	if coco_cartel != null:
+		_dibujar_vineta_coco(coco_cartel.lado)
 	for i in ramas.size():
 		var b: Bicho = ramas[i].bicho
 		if b == null or not (b.fase == Bicho.Fase.AFUERA or b.fase == Bicho.Fase.AVISO):
@@ -1370,7 +1394,7 @@ func _dibujar_anillos_bichos() -> void:
 		var centro := Vector2(clampf(real.x, 40.0, 280.0), clampf(real.y, 40.0, 200.0))
 		var rojo := Color(1.0, 0.25, 0.2)
 		if b.es_coco():
-			rojo = Color(0.45, 1.0, 0.35)  # el cocodrilo tiene su propio color
+			rojo = COCO_VERDE if (Time.get_ticks_msec() / 120) % 2 == 0 else COCO_ROJO
 		if centro.distance_to(real) > 1.0:
 			var dir := (real - centro).normalized()
 			var punta := centro + dir * 44.0
@@ -1393,15 +1417,138 @@ func _dibujar_anillos_bichos() -> void:
 			# Anillo grueso que titila y cartel arriba: no se puede pasar por alto.
 			var titila := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 60.0)
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo * Color(1, 1, 1, titila), 4.0)
-			var cp := centro + Vector2(-22.0, -radio - 6.0)
-			hud.draw_string_outline(fuente, cp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
-			hud.draw_string(fuente, cp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, rojo)
+			if b == coco_cartel:
+				# Fijo abajo, del lado del charco: no tapa los anillos de las ramas.
+				_dibujar_cartel_coco(fuente, Vector2(160.0 + 105.0 * b.lado, 178.0))
 		else:
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo, 2.0)
 		var letra := "A" if b.lado < 0 else "D"
 		var lp := centro + Vector2(16.0 * b.lado - 4.0, 4.0)
 		hud.draw_string_outline(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0.02, 0.02, 0.08))
 		hud.draw_string(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, rojo)
+
+
+const COCO_VERDE := Color(0.45, 1.0, 0.35)  # #73FF59
+const COCO_ROJO := Color(1.0, 0.25, 0.2)  # #FF4033
+const COCO_AMARILLO := Color(0.98, 0.82, 0.2)  # #FAD133
+
+
+## Cartel "¡COCO!" de peligro: caja negra con borde amarillo, dientes en zigzag
+## arriba y abajo (una mandíbula), texto que alterna verde/rojo, tiembla y late.
+func _dibujar_cartel_coco(fuente: Font, c: Vector2) -> void:
+	var ms := Time.get_ticks_msec()
+	var late := 0.5 + 0.5 * sin(ms / 55.0)
+	c += Vector2(sin(ms / 23.0), cos(ms / 31.0)) * 1.2  # temblor leve
+	c.x = clampf(c.x, 30.0, 290.0)
+	c.y = clampf(c.y, 22.0, 220.0)
+	var ancho := 46.0 + 4.0 * late
+	var alto := 15.0
+	var caja := Rect2(c - Vector2(ancho, alto) * 0.5, Vector2(ancho, alto))
+	hud.draw_rect(caja.grow(2.0), Color(0.02, 0.02, 0.02))
+	hud.draw_rect(caja, Color(0.08, 0.05, 0.03))
+	hud.draw_rect(caja, COCO_AMARILLO, false, 1.0)
+	# Mandíbula: dientes blancos que muerden hacia el cartel, arriba y abajo.
+	var n := 6
+	var paso := caja.size.x / n
+	var diente := 4.0 + 2.0 * late
+	for k in n:
+		var x0 := caja.position.x + paso * k
+		var arriba := PackedVector2Array([Vector2(x0, caja.position.y - 2.0), Vector2(x0 + paso, caja.position.y - 2.0), Vector2(x0 + paso * 0.5, caja.position.y - 2.0 - diente)])
+		var abajo := PackedVector2Array([Vector2(x0, caja.end.y + 2.0), Vector2(x0 + paso, caja.end.y + 2.0), Vector2(x0 + paso * 0.5, caja.end.y + 2.0 + diente)])
+		for tri in [arriba, abajo]:
+			hud.draw_colored_polygon(tri, Color(0.97, 0.95, 0.85))
+			hud.draw_polyline(PackedVector2Array([tri[0], tri[2], tri[1]]), Color(0.02, 0.02, 0.02), 1.0)
+	var col := COCO_VERDE if (ms / 120) % 2 == 0 else COCO_ROJO
+	var tam := 10 + int(late * 1.5)
+	var tp := Vector2(c.x - 18.0, c.y + 4.0)
+	hud.draw_string_outline(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
+	hud.draw_string(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col)
+
+
+## Brillo rojo abajo, del lado del charco por donde sale el cocodrilo.
+func _dibujar_vineta_coco(lado: int) -> void:
+	var a := 0.38 + 0.14 * sin(Time.get_ticks_msec() / 70.0)
+	var x0 := 0.0 if lado < 0 else 170.0
+	var x1 := 150.0 if lado < 0 else 320.0
+	var borde := x0 if lado < 0 else x1
+	var lejos := x1 if lado < 0 else x0
+	var rojo := Color(1.0, 0.15, 0.1, a)
+	var nada := Color(1.0, 0.15, 0.1, 0.0)
+	hud.draw_polygon(PackedVector2Array([Vector2(borde, 240), Vector2(lejos, 240), Vector2(lejos, 175), Vector2(borde, 150)]),
+		PackedColorArray([rojo, nada, nada, nada]))
+	hud.draw_polygon(PackedVector2Array([Vector2(borde, 240), Vector2(lejos, 240), Vector2(borde, 150)]),
+		PackedColorArray([rojo, rojo * Color(1, 1, 1, 0.4), nada]))
+
+
+## La racha es una banana pixelada que evoluciona: apagada (0-2), brillante con
+## saltito (3-4), dorada con destellos latiendo con el bombo (5-9) y en llamas (10+).
+func _dibujar_banana() -> void:
+	var fuente := ThemeDB.fallback_font
+	var ms := Time.get_ticks_msec()
+	var c := Vector2(296.0, 20.0)
+	var bombo := exp(-fposmod(pulso, 1.0) * 6.0)
+	var escala := 1.0
+	var relleno := Color(0.78, 0.72, 0.42)  # apagada
+	var borde := Color(0.3, 0.24, 0.1)
+	var grosor := 1.0
+	if racha >= RACHA_TENSA:
+		relleno = Color(1.0, 0.42, 0.1).lerp(Color(1.0, 0.18, 0.08), 0.5 + 0.5 * sin(ms / 40.0))
+		borde = Color(1.0, 0.9, 0.2) if (ms / 70) % 2 == 0 else Color(0.05, 0.02, 0.0)
+		grosor = 2.0
+		escala = 1.15 + 0.12 * bombo
+		c += Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
+	elif racha >= RACHA_MEDIA:
+		relleno = Color(1.0, 0.78, 0.12)
+		borde = Color(0.05, 0.03, 0.0)
+		grosor = 2.0
+		escala = 1.05 + 0.12 * bombo
+	elif racha >= RACHA_PALPITO:
+		relleno = Color(1.0, 0.92, 0.25)
+		borde = Color(0.02, 0.02, 0.02)
+		grosor = 2.0
+	c.y -= 6.0 * sin(PI * banana_salto) * (1.0 if racha >= RACHA_PALPITO else 0.4)
+	c.x += sin(banana_sacudon * 40.0) * 3.0 * banana_sacudon
+	# Medialuna: arco de afuera y arco de adentro.
+	var afuera := PackedVector2Array()
+	var adentro := PackedVector2Array()
+	for k in 9:
+		var a := lerpf(0.12, 0.88, k / 8.0) * PI
+		afuera.append(c + Vector2(cos(a) * 15.0, sin(a) * 12.0 - 8.0) * escala)
+	for k in 9:
+		var a := lerpf(0.88, 0.12, k / 8.0) * PI
+		adentro.append(c + Vector2(cos(a) * 13.0, sin(a) * 7.0 - 9.0) * escala)
+	var forma := afuera + adentro
+	hud.draw_colored_polygon(forma, relleno)
+	# Llamitas arriba en racha 10+.
+	if racha >= RACHA_TENSA:
+		for k in 4:
+			var bx := c.x + (-9.0 + 6.0 * k) * escala
+			var alto := 6.0 + 3.0 * sin(ms / 50.0 + k * 1.7)
+			hud.draw_colored_polygon(PackedVector2Array([Vector2(bx - 3, c.y - 7), Vector2(bx + 3, c.y - 7), Vector2(bx, c.y - 7 - alto)]),
+				Color(1.0, 0.6 + 0.3 * (k % 2), 0.1, 0.9))
+	var cerrada := forma.duplicate()
+	cerrada.append(forma[0])
+	hud.draw_polyline(cerrada, borde, grosor)
+	# Puntitas marrones (cabito y punta).
+	hud.draw_rect(Rect2(afuera[0] - Vector2(1, 3), Vector2(3, 3)), Color(0.35, 0.22, 0.08))
+	hud.draw_rect(Rect2(afuera[8] - Vector2(2, 2), Vector2(2, 2)), Color(0.25, 0.16, 0.06))
+	if racha >= RACHA_PALPITO:
+		# Brillito de la cáscara.
+		hud.draw_line(c + Vector2(-6, 1) * escala, c + Vector2(4, 2) * escala, Color(1, 1, 0.85, 0.9), 1.0)
+	if racha >= RACHA_MEDIA and racha < RACHA_TENSA:
+		# Destellos que giran alrededor.
+		for k in 4:
+			var a := ms / 400.0 + k * TAU / 4.0
+			var sp := c + Vector2(cos(a) * 19.0, sin(a) * 13.0 - 2.0) * escala
+			var l := 2.0 + 1.5 * bombo
+			hud.draw_line(sp - Vector2(l, 0), sp + Vector2(l, 0), Color(1, 1, 0.7), 1.0)
+			hud.draw_line(sp - Vector2(0, l), sp + Vector2(0, l), Color(1, 1, 0.7), 1.0)
+	var num := str(racha)
+	var tam := 11 if racha < RACHA_MEDIA else 12
+	var col_num := Color(1, 1, 1) if racha < RACHA_PALPITO else (Color(1.0, 0.9, 0.3) if racha < RACHA_TENSA else Color(1.0, 0.55, 0.2))
+	var np := Vector2(c.x - 22.0 - 6.0 * num.length(), 24.0)
+	hud.draw_string_outline(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.05))
+	hud.draw_string(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col_num)
 
 
 # ---------------------------------------------------------------- HUD
@@ -1430,7 +1577,7 @@ func _crear_hud() -> void:
 	lbl_metros = _label(Vector2(9, 20), HORIZONTAL_ALIGNMENT_LEFT, 9)
 	lbl_metros.label_settings.font_color = Color(1.0, 0.92, 0.7)
 	lbl_racha = _label(Vector2(6, 4), HORIZONTAL_ALIGNMENT_RIGHT, 10)
-	lbl_combo = _label(Vector2(6, 17), HORIZONTAL_ALIGNMENT_RIGHT, 10)
+	lbl_combo = _label(Vector2(6, 38), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_centro = _label(Vector2(0, 60), HORIZONTAL_ALIGNMENT_CENTER, 12)
 	lbl_feedback = _label(Vector2(0, 34), HORIZONTAL_ALIGNMENT_CENTER, 12)
 
@@ -1480,7 +1627,7 @@ func _crear_ruedita() -> void:
 	slider_efectos.value_changed.connect(func(v: float):
 		sfx.volumen = v
 		musica.vol_efectos = v
-		sfx.play("pac")  # para escuchar cómo queda
+		sfx.play("conga")  # para escuchar cómo queda
 		_guardar_ajustes())
 	lbl_record_panel = Label.new()
 	lbl_record_panel.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1649,7 +1796,7 @@ func _actualizar_hud(delta: float) -> void:
 	for tx in textos:
 		tx.t -= delta
 	textos = textos.filter(func(tx): return tx.t > 0.0)
-	lbl_racha.text = ("Racha %d" % racha) if racha > 1 else ""
+	lbl_racha.text = ""  # la racha ahora es la banana (_dibujar_banana)
 	feedback_t = maxf(feedback_t - delta, 0.0)
 	cartel_t = maxf(cartel_t - delta, 0.0)
 	lbl_feedback.modulate.a = clampf(feedback_t / 0.3, 0.0, 1.0)
@@ -1699,6 +1846,7 @@ func _dibujar_hud() -> void:
 	if brillo_t > 0.0 and not cam.is_position_behind(brillo_pos):
 		_dibujar_brillito()
 	_dibujar_anillos_bichos()
+	_dibujar_banana()
 	var prox: Dictionary = ramas[actual + 1]
 	if cam.is_position_behind(prox.pos):
 		return
