@@ -298,3 +298,22 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   contorno negro y saltito en cada agarre (3–4), dorada con destellos latiendo con el
   bombo (5–9), naranja-roja en llamas con sacudón (10+). Al perder la racha vuelve de
   golpe a la apagada con una sacudida corta. El combo bajó un renglón para dejarle lugar.
+
+## Fix: anillos sin superponerse, aviso del cocodrilo, banana y estampida (20/12)
+
+- **Un solo anillo por lado:** al generar un bicho se revisa si su anillo empezaría
+  mientras otro del mismo lado sigue abierto. Si pasa, va al otro lado; si los dos
+  están ocupados, no sale.
+- **Aviso del cocodrilo según el BPM:** 1,5 s a 80 BPM, 1,25 s a 120 y 1,0 s a 160 o más
+  (interpolado, `clamp(1.5 − (bpm − 80) × 0.00625, 1.0, 1.5)`). Nunca menos que el aviso
+  de los demás bichos.
+- **Alerta del cocodrilo sin texto:** se sacó "¡COCO!" y el cartel "¡COCODRILO!". Queda
+  un ícono de boca con dientes y un "!" amarillo que late, abajo del lado del charco, más
+  el brillo rojo. El anillo es verde intenso con borde rojo que destella. Sonido: un solo
+  gruñido corto (0,4 s).
+- **Banana de racha:** etapas más espaciadas: 0–4 apagada · 5–9 brillante · 10–19 dorada
+  con halo y destellos · 20–34 en llamas · 35+ legendaria (blanca-dorada, colores que
+  cambian). Cada agarre hace un "pop" con chispitas y el número crece un toque.
+- **Estampida:** el primer evento de cada partida (a los 120 m) es siempre la estampida;
+  después sale con 1/3 de chance. Aviso "¡SE VIENE UNA ESTAMPIDA DE MONOS!" con 4 gritos
+  fuertes paneados, y los gritos durante el evento suenan mucho más fuerte.

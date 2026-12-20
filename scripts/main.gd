@@ -133,6 +133,7 @@ var bpm_mult := 1.0
 var proximo_grito := 0
 var banana_salto := 0.0  # saltito de la banana al sumar racha
 var banana_sacudon := 0.0  # sacudida corta al perder la racha
+var hubo_estampida := false
 var cartel_t := 0.0  # tiempo que un cartel de evento no se deja pisar
 
 var rng := RandomNumberGenerator.new()
@@ -791,10 +792,14 @@ func _revisar_eventos() -> void:
 		evento_fin = estampida_hasta
 		proximo_grito = agarres_total + 2
 		_feedback("¡ESTAMPIDA!\n¡A CORRER!", Color(1.0, 0.6, 0.25), 2.0)
+		musica.efecto("risotada", 0.9, -0.7)
+		musica.efecto("aullido_1", 0.85, 0.7)
 		return
 	if evento == Evento.NINGUNO and estampida_desde < 0 and distancia >= proximo_evento_m:
 		var tirada := rng.randf()
-		if tirada < 1.0 / 3.0:
+		# El primer evento de cada partida es siempre la estampida, para conocerla.
+		if not hubo_estampida or tirada < 1.0 / 3.0:
+			hubo_estampida = true
 			_anunciar_estampida()
 			return
 		evento = Evento.TORMENTA if tirada < 2.0 / 3.0 else Evento.APAGON
@@ -818,7 +823,7 @@ func _revisar_eventos() -> void:
 	if evento == Evento.ESTAMPIDA and agarres_total >= proximo_grito:
 		# Monos gritando a los costados cada 3 o 4 ramas.
 		var gritos := ["aullido_0", "aullido_1", "chiflido", "risotada"]
-		musica.efecto(gritos[rng.randi() % gritos.size()], 0.38, rng.randf_range(0.5, 0.9) * (-1.0 if rng.randf() < 0.5 else 1.0))
+		musica.efecto(gritos[rng.randi() % gritos.size()], 0.85, rng.randf_range(0.5, 0.9) * (-1.0 if rng.randf() < 0.5 else 1.0))
 		proximo_grito = agarres_total + rng.randi_range(3, 4)
 
 
@@ -833,10 +838,12 @@ func _anunciar_estampida() -> void:
 		if b != null and g <= estampida_hasta + 1:
 			b.queue_free()
 			ramas[i].bicho = null
-	musica.efecto("aullido_0", 0.35, -0.85)
-	get_tree().create_timer(0.35).timeout.connect(func(): musica.efecto("aullido_1", 0.3, 0.85))
-	get_tree().create_timer(0.7).timeout.connect(func(): musica.efecto("risotada", 0.25, -0.6))
-	_feedback("¿Qué es ese ruido...?", Color(1.0, 0.75, 0.45), 1.5)
+	# Aviso bien fuerte: manada de monos de un lado y del otro.
+	musica.efecto("aullido_0", 0.9, -0.85)
+	get_tree().create_timer(0.3).timeout.connect(func(): musica.efecto("aullido_1", 0.9, 0.85))
+	get_tree().create_timer(0.6).timeout.connect(func(): musica.efecto("chiflido", 0.8, -0.6))
+	get_tree().create_timer(0.9).timeout.connect(func(): musica.efecto("risotada", 0.85, 0.6))
+	_feedback("¡SE VIENE UNA\nESTAMPIDA DE MONOS!", Color(1.0, 0.65, 0.25), 2.0)
 
 
 ## Mezcla la noche normal con el evento: niebla, luz, cielo, lluvia y relámpagos.
@@ -1068,7 +1075,7 @@ func _actualizar_racha(delta: float) -> void:
 		banana_salto = 1.0
 	elif racha < racha_antes and racha_antes > 0:
 		banana_sacudon = 1.0
-	banana_salto = maxf(banana_salto - delta * 6.0, 0.0)
+	banana_salto = maxf(banana_salto - delta * 4.0, 0.0)
 	banana_sacudon = maxf(banana_sacudon - delta / 0.25, 0.0)
 	if racha < racha_antes:
 		musica.cortar_eco()  # el eco del perfecto se apaga suave
@@ -1231,6 +1238,14 @@ func _quizas_bicho(rama: Dictionary) -> void:
 		tipo = Bicho.Tipo.ABEJAS
 	elif distancia >= COCO_DESDE and rng.randf() < COCO_PROB:
 		tipo = Bicho.Tipo.COCODRILO
+	# Un solo anillo por lado: si este lado está ocupado probamos el otro, y si no, nada.
+	var k := ramas.size() - 1
+	var aviso_nuevo := maxf(_aviso_coco(), _tiempo_aviso()) if tipo == Bicho.Tipo.COCODRILO else _tiempo_aviso()
+	if not _lado_libre(k, lado, aviso_nuevo):
+		lado = -lado
+		if not _lado_libre(k, lado, aviso_nuevo):
+			b.free()
+			return
 	b.armar(tipo, lado)
 	rama.nodo.add_child(b)
 	var x := lado * 1.6
@@ -1255,6 +1270,26 @@ func _tiempo_aviso() -> float:
 	return 0.35
 
 
+## Aviso del cocodrilo según el BPM: 1,5 s a 80, 1,25 s a 120 y 1,0 s a 160 o más
+## (interpolado). Nunca menos de 1 s, para no morir de sorpresa.
+func _aviso_coco() -> float:
+	return clampf(1.5 - (bpm - 80.0) * 0.00625, 1.0, 1.5)
+
+
+## Un solo anillo por lado: el bicho de la rama `k` del lado `lado` no puede empezar
+## a avisar mientras el anillo de un bicho anterior de ese lado siga abierto.
+func _lado_libre(k: int, lado: int, aviso_nuevo: float) -> bool:
+	var dur := duracion * 0.9  # margen por si el ritmo se acelera
+	for j in range(maxi(actual, 0), k):
+		var b: Bicho = ramas[j].bicho
+		if b == null or b.lado != lado or b.resuelto():
+			continue
+		# Anillo nuevo arranca en (k+0,5)·dur − aviso; el viejo termina en (j+0,5)·dur + ventana.
+		if (k - j) * dur - aviso_nuevo < ventana_bien() + 0.15:
+			return false
+	return true
+
+
 func _actualizar_bichos() -> void:
 	var aviso := _tiempo_aviso()
 	for i in ramas.size():
@@ -1264,11 +1299,10 @@ func _actualizar_bichos() -> void:
 		var r := _restante_bicho(i)
 		# El cocodrilo avisa mucho antes: se ve poco (está abajo en el agua) y si no lo
 		# cacheteás te come.
-		var aviso_b := maxf(aviso * 1.6, 2.0) if b.es_coco() else aviso
+		var aviso_b := maxf(_aviso_coco(), aviso) if b.es_coco() else aviso
 		if b.actualizar(r, aviso_b, BICHO_SALIDA * duracion):
 			if b.es_coco():
-				musica.efecto("grunido", 0.8, 0.9 * b.lado)  # gruñido grave del lado del cocodrilo
-				_feedback("¡COCODRILO!  " + ("◀ A" if b.lado < 0 else "D ▶"), Color(1.0, 0.25, 0.2), 1.2)
+				musica.efecto("grunido", 0.8, 0.9 * b.lado)  # gruñido corto del lado del cocodrilo
 			else:
 				musica.efecto("hojas", 0.5, 0.9 * b.lado)  # suena del lado del bicho
 		if b.fase == Bicho.Fase.AFUERA:
@@ -1394,7 +1428,7 @@ func _dibujar_anillos_bichos() -> void:
 		var centro := Vector2(clampf(real.x, 40.0, 280.0), clampf(real.y, 40.0, 200.0))
 		var rojo := Color(1.0, 0.25, 0.2)
 		if b.es_coco():
-			rojo = COCO_VERDE if (Time.get_ticks_msec() / 120) % 2 == 0 else COCO_ROJO
+			rojo = COCO_VERDE
 		if centro.distance_to(real) > 1.0:
 			var dir := (real - centro).normalized()
 			var punta := centro + dir * 44.0
@@ -1415,8 +1449,10 @@ func _dibujar_anillos_bichos() -> void:
 			continue
 		if b.es_coco():
 			# Anillo grueso que titila y cartel arriba: no se puede pasar por alto.
-			var titila := 0.6 + 0.4 * sin(Time.get_ticks_msec() / 60.0)
-			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo * Color(1, 1, 1, titila), 4.0)
+			# Anillo verde intenso con borde rojo que destella (choque de peligro).
+			var titila := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 60.0)
+			hud.draw_arc(centro, radio + 2.5, 0.0, TAU, 20, Color(COCO_ROJO, titila), 2.0)
+			hud.draw_arc(centro, radio, 0.0, TAU, 20, COCO_VERDE, 3.0)
 			if b == coco_cartel:
 				# Fijo abajo, del lado del charco: no tapa los anillos de las ramas.
 				_dibujar_cartel_coco(fuente, Vector2(160.0 + 105.0 * b.lado, 178.0))
@@ -1433,36 +1469,36 @@ const COCO_ROJO := Color(1.0, 0.25, 0.2)  # #FF4033
 const COCO_AMARILLO := Color(0.98, 0.82, 0.2)  # #FAD133
 
 
-## Cartel "¡COCO!" de peligro: caja negra con borde amarillo, dientes en zigzag
-## arriba y abajo (una mandíbula), texto que alterna verde/rojo, tiembla y late.
+## Alerta del cocodrilo sin texto: mandíbula con dientes en zigzag y un "!" en el
+## medio, que late suave. Siempre una sola (la del cocodrilo más cercano).
 func _dibujar_cartel_coco(fuente: Font, c: Vector2) -> void:
 	var ms := Time.get_ticks_msec()
-	var late := 0.5 + 0.5 * sin(ms / 55.0)
-	c += Vector2(sin(ms / 23.0), cos(ms / 31.0)) * 1.2  # temblor leve
-	c.x = clampf(c.x, 30.0, 290.0)
-	c.y = clampf(c.y, 22.0, 220.0)
-	var ancho := 46.0 + 4.0 * late
-	var alto := 15.0
+	var late := 0.5 + 0.5 * sin(ms / 90.0)
+	var ancho := 32.0 + 3.0 * late
+	var alto := 20.0
 	var caja := Rect2(c - Vector2(ancho, alto) * 0.5, Vector2(ancho, alto))
 	hud.draw_rect(caja.grow(2.0), Color(0.02, 0.02, 0.02))
-	hud.draw_rect(caja, Color(0.08, 0.05, 0.03))
+	hud.draw_rect(caja, Color(0.35, 0.02, 0.02))  # boca roja oscura
 	hud.draw_rect(caja, COCO_AMARILLO, false, 1.0)
-	# Mandíbula: dientes blancos que muerden hacia el cartel, arriba y abajo.
-	var n := 6
+	var n := 4
 	var paso := caja.size.x / n
-	var diente := 4.0 + 2.0 * late
+	var diente := 5.0 + 2.0 * late
 	for k in n:
 		var x0 := caja.position.x + paso * k
-		var arriba := PackedVector2Array([Vector2(x0, caja.position.y - 2.0), Vector2(x0 + paso, caja.position.y - 2.0), Vector2(x0 + paso * 0.5, caja.position.y - 2.0 - diente)])
-		var abajo := PackedVector2Array([Vector2(x0, caja.end.y + 2.0), Vector2(x0 + paso, caja.end.y + 2.0), Vector2(x0 + paso * 0.5, caja.end.y + 2.0 + diente)])
+		# Dientes que muerden hacia adentro, arriba y abajo.
+		var arriba := PackedVector2Array([Vector2(x0, caja.position.y), Vector2(x0 + paso, caja.position.y), Vector2(x0 + paso * 0.5, caja.position.y + diente * 0.5)])
+		var abajo := PackedVector2Array([Vector2(x0, caja.end.y), Vector2(x0 + paso, caja.end.y), Vector2(x0 + paso * 0.5, caja.end.y - diente * 0.5)])
+		if k == 1 or k == 2:
+			continue  # el centro queda libre para el "!"
 		for tri in [arriba, abajo]:
 			hud.draw_colored_polygon(tri, Color(0.97, 0.95, 0.85))
-			hud.draw_polyline(PackedVector2Array([tri[0], tri[2], tri[1]]), Color(0.02, 0.02, 0.02), 1.0)
-	var col := COCO_VERDE if (ms / 120) % 2 == 0 else COCO_ROJO
-	var tam := 10 + int(late * 1.5)
-	var tp := Vector2(c.x - 18.0, c.y + 4.0)
-	hud.draw_string_outline(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
-	hud.draw_string(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col)
+	# Mandíbula verde por fuera.
+	hud.draw_rect(Rect2(caja.position - Vector2(3, 5), Vector2(caja.size.x + 6, 3)), COCO_VERDE)
+	hud.draw_rect(Rect2(Vector2(caja.position.x - 3, caja.end.y + 2), Vector2(caja.size.x + 6, 3)), COCO_VERDE)
+	var tam := 15 + int(late * 2.0)
+	var tp := Vector2(c.x - 3.0, c.y + 6.0)
+	hud.draw_string_outline(fuente, tp, "!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
+	hud.draw_string(fuente, tp, "!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, COCO_AMARILLO)
 
 
 ## Brillo rojo abajo, del lado del charco por donde sale el cocodrilo.
@@ -1480,34 +1516,62 @@ func _dibujar_vineta_coco(lado: int) -> void:
 		PackedColorArray([rojo, rojo * Color(1, 1, 1, 0.4), nada]))
 
 
-## La racha es una banana pixelada que evoluciona: apagada (0-2), brillante con
-## saltito (3-4), dorada con destellos latiendo con el bombo (5-9) y en llamas (10+).
+## Etapas de la banana de racha (más espaciadas que las de la música).
+const BANANA_ETAPAS := [5, 10, 20, 35]  # brillante, dorada, en llamas, legendaria
+
+
+func _etapa_banana() -> int:
+	var e := 0
+	for u in BANANA_ETAPAS:
+		if racha >= u:
+			e += 1
+	return e
+
+
+## La racha es una banana pixelada que evoluciona:
+## 0-4 apagada · 5-9 brillante · 10-19 dorada con destellos · 20-34 en llamas ·
+## 35+ legendaria (blanca-dorada con chispas de colores). Cada agarre hace un "pop"
+## con chispitas; al subir de etapa, un estallido más grande.
 func _dibujar_banana() -> void:
 	var fuente := ThemeDB.fallback_font
 	var ms := Time.get_ticks_msec()
-	var c := Vector2(296.0, 20.0)
+	var etapa := _etapa_banana()
+	var c := Vector2(292.0, 30.0)
 	var bombo := exp(-fposmod(pulso, 1.0) * 6.0)
-	var escala := 1.0
+	var pop := sin(PI * banana_salto)  # 0..1 justo después de sumar
+	var escala := 1.0 + 0.25 * pop * (0.4 + 0.2 * etapa)
 	var relleno := Color(0.78, 0.72, 0.42)  # apagada
 	var borde := Color(0.3, 0.24, 0.1)
 	var grosor := 1.0
-	if racha >= RACHA_TENSA:
-		relleno = Color(1.0, 0.42, 0.1).lerp(Color(1.0, 0.18, 0.08), 0.5 + 0.5 * sin(ms / 40.0))
-		borde = Color(1.0, 0.9, 0.2) if (ms / 70) % 2 == 0 else Color(0.05, 0.02, 0.0)
-		grosor = 2.0
-		escala = 1.15 + 0.12 * bombo
-		c += Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
-	elif racha >= RACHA_MEDIA:
-		relleno = Color(1.0, 0.78, 0.12)
-		borde = Color(0.05, 0.03, 0.0)
-		grosor = 2.0
-		escala = 1.05 + 0.12 * bombo
-	elif racha >= RACHA_PALPITO:
-		relleno = Color(1.0, 0.92, 0.25)
-		borde = Color(0.02, 0.02, 0.02)
-		grosor = 2.0
-	c.y -= 6.0 * sin(PI * banana_salto) * (1.0 if racha >= RACHA_PALPITO else 0.4)
+	match etapa:
+		1:
+			relleno = Color(1.0, 0.92, 0.25)
+			borde = Color(0.02, 0.02, 0.02)
+			grosor = 2.0
+		2:
+			relleno = Color(1.0, 0.78, 0.12).lerp(Color(1.0, 0.95, 0.5), 0.4 * bombo)
+			borde = Color(0.05, 0.03, 0.0)
+			grosor = 2.0
+			escala += 0.12 * bombo
+		3:
+			relleno = Color(1.0, 0.42, 0.1).lerp(Color(1.0, 0.18, 0.08), 0.5 + 0.5 * sin(ms / 40.0))
+			borde = Color(1.0, 0.9, 0.2) if (ms / 70) % 2 == 0 else Color(0.05, 0.02, 0.0)
+			grosor = 2.0
+			escala += 0.15 + 0.12 * bombo
+			c += Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
+		4:
+			relleno = Color(1.0, 1.0, 0.85).lerp(Color(1.0, 0.85, 0.3), 0.5 + 0.5 * sin(ms / 60.0))
+			borde = Color.from_hsv(fposmod(ms / 900.0, 1.0), 0.8, 1.0)
+			grosor = 2.0
+			escala += 0.22 + 0.15 * bombo
+			c += Vector2(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0))
+	c.y -= 6.0 * pop
 	c.x += sin(banana_sacudon * 40.0) * 3.0 * banana_sacudon
+	# Halo que late con el bombo (desde dorada).
+	if etapa >= 2:
+		var halo := Color(1.0, 0.85, 0.3) if etapa == 2 else (Color(1.0, 0.4, 0.1) if etapa == 3 else Color(1.0, 1.0, 0.9))
+		for k in 3:
+			hud.draw_circle(c + Vector2(0, -3), (14.0 + 4.0 * k + 3.0 * bombo) * escala, Color(halo, 0.10 - 0.03 * k))
 	# Medialuna: arco de afuera y arco de adentro.
 	var afuera := PackedVector2Array()
 	var adentro := PackedVector2Array()
@@ -1519,34 +1583,46 @@ func _dibujar_banana() -> void:
 		adentro.append(c + Vector2(cos(a) * 13.0, sin(a) * 7.0 - 9.0) * escala)
 	var forma := afuera + adentro
 	hud.draw_colored_polygon(forma, relleno)
-	# Llamitas arriba en racha 10+.
-	if racha >= RACHA_TENSA:
-		for k in 4:
-			var bx := c.x + (-9.0 + 6.0 * k) * escala
-			var alto := 6.0 + 3.0 * sin(ms / 50.0 + k * 1.7)
-			hud.draw_colored_polygon(PackedVector2Array([Vector2(bx - 3, c.y - 7), Vector2(bx + 3, c.y - 7), Vector2(bx, c.y - 7 - alto)]),
-				Color(1.0, 0.6 + 0.3 * (k % 2), 0.1, 0.9))
+	# Llamitas arriba (en llamas y legendaria).
+	if etapa >= 3:
+		for k in 5:
+			var bx := c.x + (-12.0 + 6.0 * k) * escala
+			var alto := 7.0 + 4.0 * sin(ms / 50.0 + k * 1.7) + 3.0 * bombo
+			var col := Color(1.0, 0.6 + 0.3 * (k % 2), 0.1, 0.9) if etapa == 3 else Color.from_hsv(fposmod(ms / 700.0 + k * 0.2, 1.0), 0.6, 1.0, 0.9)
+			hud.draw_colored_polygon(PackedVector2Array([Vector2(bx - 3, c.y - 7), Vector2(bx + 3, c.y - 7), Vector2(bx, c.y - 7 - alto)]), col)
 	var cerrada := forma.duplicate()
 	cerrada.append(forma[0])
 	hud.draw_polyline(cerrada, borde, grosor)
-	# Puntitas marrones (cabito y punta).
 	hud.draw_rect(Rect2(afuera[0] - Vector2(1, 3), Vector2(3, 3)), Color(0.35, 0.22, 0.08))
 	hud.draw_rect(Rect2(afuera[8] - Vector2(2, 2), Vector2(2, 2)), Color(0.25, 0.16, 0.06))
-	if racha >= RACHA_PALPITO:
-		# Brillito de la cáscara.
-		hud.draw_line(c + Vector2(-6, 1) * escala, c + Vector2(4, 2) * escala, Color(1, 1, 0.85, 0.9), 1.0)
-	if racha >= RACHA_MEDIA and racha < RACHA_TENSA:
-		# Destellos que giran alrededor.
-		for k in 4:
-			var a := ms / 400.0 + k * TAU / 4.0
-			var sp := c + Vector2(cos(a) * 19.0, sin(a) * 13.0 - 2.0) * escala
-			var l := 2.0 + 1.5 * bombo
-			hud.draw_line(sp - Vector2(l, 0), sp + Vector2(l, 0), Color(1, 1, 0.7), 1.0)
-			hud.draw_line(sp - Vector2(0, l), sp + Vector2(0, l), Color(1, 1, 0.7), 1.0)
+	if etapa >= 1:
+		# Brillito de la cáscara que recorre la banana.
+		var u := fposmod(ms / 700.0, 1.0)
+		var bp := c + Vector2(lerpf(-9.0, 7.0, u), 1.0 + 2.0 * sin(PI * u)) * escala
+		hud.draw_line(bp - Vector2(3, 0), bp + Vector2(3, 0), Color(1, 1, 0.9, 0.95), 1.0)
+		hud.draw_rect(Rect2(bp - Vector2(0.5, 1.5), Vector2(1, 3)), Color(1, 1, 1, 0.9))
+	if etapa >= 2:
+		# Destellos en cruz que giran alrededor; más y más grandes con cada etapa.
+		var n := 4 + 2 * (etapa - 2)
+		for k in n:
+			var a := ms / (400.0 - 60.0 * etapa) + k * TAU / n
+			var sp := c + Vector2(cos(a) * 21.0, sin(a) * 15.0 - 2.0) * escala
+			var l := 2.0 + 1.5 * bombo + 0.5 * etapa * (0.5 + 0.5 * sin(ms / 80.0 + k))
+			var col := Color(1, 1, 0.7) if etapa < 4 else Color.from_hsv(fposmod(k / float(n) + ms / 1500.0, 1.0), 0.5, 1.0)
+			hud.draw_line(sp - Vector2(l, 0), sp + Vector2(l, 0), col, 1.0)
+			hud.draw_line(sp - Vector2(0, l), sp + Vector2(0, l), col, 1.0)
+	if pop > 0.0 and etapa >= 1:
+		# "Pop" de chispitas al sumar: salen del centro y se abren.
+		var abre := 1.0 - banana_salto
+		var n2 := 6 + 2 * etapa
+		for k in n2:
+			var a := k * TAU / n2 + 0.3
+			var sp := c + Vector2(cos(a), sin(a) * 0.8) * (8.0 + 22.0 * abre) * escala
+			hud.draw_rect(Rect2(sp, Vector2(2, 2)), Color(1.0, 0.95, 0.5, banana_salto))
 	var num := str(racha)
-	var tam := 11 if racha < RACHA_MEDIA else 12
-	var col_num := Color(1, 1, 1) if racha < RACHA_PALPITO else (Color(1.0, 0.9, 0.3) if racha < RACHA_TENSA else Color(1.0, 0.55, 0.2))
-	var np := Vector2(c.x - 22.0 - 6.0 * num.length(), 24.0)
+	var tam: int = [11, 12, 12, 13, 14][etapa] + int(3.0 * pop)
+	var col_num: Color = [Color(1, 1, 1), Color(1.0, 0.95, 0.4), Color(1.0, 0.85, 0.25), Color(1.0, 0.5, 0.15), Color.from_hsv(fposmod(ms / 900.0, 1.0), 0.35, 1.0)][etapa]
+	var np := Vector2(c.x - 24.0 - 6.0 * num.length(), 34.0)
 	hud.draw_string_outline(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.05))
 	hud.draw_string(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col_num)
 
@@ -1577,7 +1653,7 @@ func _crear_hud() -> void:
 	lbl_metros = _label(Vector2(9, 20), HORIZONTAL_ALIGNMENT_LEFT, 9)
 	lbl_metros.label_settings.font_color = Color(1.0, 0.92, 0.7)
 	lbl_racha = _label(Vector2(6, 4), HORIZONTAL_ALIGNMENT_RIGHT, 10)
-	lbl_combo = _label(Vector2(6, 38), HORIZONTAL_ALIGNMENT_RIGHT, 10)
+	lbl_combo = _label(Vector2(6, 48), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_centro = _label(Vector2(0, 60), HORIZONTAL_ALIGNMENT_CENTER, 12)
 	lbl_feedback = _label(Vector2(0, 34), HORIZONTAL_ALIGNMENT_CENTER, 12)
 

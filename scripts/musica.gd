@@ -587,16 +587,16 @@ func _bongo(f: float) -> PackedFloat32Array:
 
 ## Gruñido de cocodrilo: grave, áspero y con un "clac" de mandíbula al final.
 func _grunido() -> PackedFloat32Array:
-	var b := _buffer(0.7)
+	var b := _buffer(0.4)  # corto y seco
 	var fase := 0.0
 	var prev := 0.0
 	for i in b.size():
 		var t := i / RATE
-		var hz := lerpf(95.0, 70.0, t / 0.7)
+		var hz := lerpf(95.0, 72.0, t / 0.4)
 		fase += hz / RATE
 		var sierra := 2.0 * fposmod(fase, 1.0) - 1.0
 		var aspero := 0.55 + 0.45 * sin(TAU * 23.0 * t)  # vibra como garganta
-		var env := minf(t / 0.05, 1.0) * clampf((0.55 - t) / 0.2, 0.0, 1.0)
+		var env := minf(t / 0.015, 1.0) * clampf((0.38 - t) / 0.12, 0.0, 1.0)
 		var x := _rng.randf_range(-1.0, 1.0)
 		var v := _saturar((sierra * 0.8 + x * 0.25) * aspero * env, 2.5)
 		if t > 0.58:  # clac
