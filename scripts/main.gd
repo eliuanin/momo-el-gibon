@@ -141,6 +141,11 @@ var viento_invierte_desde := -1  # agarre desde el que los controles van al rev�
 var viento_lean := 0.0  # inclinación de Momo por el viento
 var viento_rafaga_t := 0.0
 var cartel_invertido_t := 0.0
+var bananas := 0  # monedas guardadas entre partidas (user://save.cfg)
+var bananas_ganadas := 0  # las que sumó la última partida
+var tienda_abierta := false
+var tienda: Control
+const PUNTOS_POR_BANANA := 10
 var tambores_desde := -1  # agarre en que se anunció el Ritmo de Tambores
 var estampida_hasta := -1
 var bpm_mult := 1.0
@@ -191,6 +196,7 @@ func _ready() -> void:
 	autoplay = "--autoplay" in OS.get_cmdline_user_args()
 	_registrar_controles()
 	_cargar_record()
+	_cargar_bananas()
 	_crear_materiales()
 	Selva.crear_materiales()
 
@@ -261,6 +267,14 @@ func _registrar_controles() -> void:
 		ja.axis = cachetes[accion][1]
 		ja.axis_value = 1.0
 		InputMap.action_add_event(accion, ja)
+	if not InputMap.has_action("tienda"):
+		InputMap.add_action("tienda")
+		var et := InputEventKey.new()
+		et.physical_keycode = KEY_T
+		InputMap.action_add_event("tienda", et)
+		var jt := InputEventJoypadButton.new()
+		jt.button_index = JOY_BUTTON_Y
+		InputMap.action_add_event("tienda", jt)
 	for accion in mapa:
 		if InputMap.has_action(accion):
 			continue
@@ -277,9 +291,17 @@ func _registrar_controles() -> void:
 # ---------------------------------------------------------------- Entrada
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Tienda: solo desde el menú principal. T (o Y en el joystick) / Esc la cierran.
+	if tienda_abierta:
+		if event.is_action_pressed("tienda") or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
+			_abrir_tienda(false)
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if btn_ruedita.visible:
 			_abrir_sonido(not panel_sonido.visible)
+		return
+	if event.is_action_pressed("tienda") and estado == Estado.INICIO and not panel_sonido.visible:
+		_abrir_tienda(true)
 		return
 	if panel_sonido.visible:
 		return  # con el panel abierto las teclas son para los controles
@@ -703,9 +725,12 @@ func _terminar() -> void:
 	if not autoplay:
 		mejor_distancia = maxf(mejor_distancia, distancia)
 		_guardar_record()
+		bananas_ganadas = int(puntaje / PUNTOS_POR_BANANA)
+		bananas += bananas_ganadas
+		_guardar_bananas()
 	btn_ruedita.visible = true
-	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n\nTocá ◀ o ▶ para volver a jugar" % [
-		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor)]
+	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d bananas\n\nTocá ◀ o ▶ para volver a jugar" % [
+		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), bananas_ganadas]
 	if autoplay:
 		print("Distancia: %d m  Puntaje: %d" % [int(distancia), int(puntaje)])
 
@@ -1696,6 +1721,104 @@ func _dibujar_iconos_evento() -> void:
 		hud.draw_line(c + Vector2(4, -12) * s, c + Vector2(1, -4) * s, Color(0.6, 0.4, 0.2), 2.0)  # baqueta
 
 
+## Contador de bananas (monedas) arriba a la derecha: banana grande con el número
+## adentro, con borde negro grueso.
+func _dibujar_contador_bananas() -> void:
+	var fuente := ThemeDB.fallback_font
+	var c := Vector2(282.0, 22.0)
+	var esc := 1.9
+	var afuera := PackedVector2Array()
+	var adentro := PackedVector2Array()
+	for k in 11:
+		var a := lerpf(0.08, 0.92, k / 10.0) * PI
+		afuera.append(c + Vector2(cos(a) * 18.0, sin(a) * 9.0 - 2.0) * esc)
+	for k in 11:
+		var a := lerpf(0.92, 0.08, k / 10.0) * PI
+		adentro.append(c + Vector2(cos(a) * 16.0, sin(a) * 3.0 - 4.0) * esc)
+	var forma := afuera + adentro
+	hud.draw_colored_polygon(forma, Color(1.0, 0.86, 0.2))
+	var cerrada := forma.duplicate()
+	cerrada.append(forma[0])
+	hud.draw_polyline(cerrada, Color(0.05, 0.03, 0.0), 2.0)
+	hud.draw_line(c + Vector2(-20, 8), c + Vector2(12, 9), Color(1, 1, 0.8), 1.0)  # brillo
+	hud.draw_rect(Rect2(afuera[0] - Vector2(2, 5), Vector2(4, 5)), Color(0.35, 0.22, 0.08))  # cabito
+	var num := str(bananas)
+	var tam := 13
+	var w := fuente.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+	var np := Vector2(c.x - w * 0.5, c.y + 8.0)
+	hud.draw_string_outline(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 5, Color(0.02, 0.02, 0.02))
+	hud.draw_string(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color.WHITE)
+
+
+## Aviso abajo en el menú: "APRETÁ T PARA ABRIR LA TIENDA", con brillo suave.
+func _dibujar_aviso_tienda() -> void:
+	var fuente := ThemeDB.fallback_font
+	var txt := "APRETÁ T PARA ABRIR LA TIENDA"
+	var tam := 10
+	var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+	var p := Vector2(160.0 - w * 0.5, 226.0)
+	var brillo := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 260.0)
+	hud.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 4, Color(0.02, 0.02, 0.02))
+	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(1.0, 0.9, 0.3).lerp(Color.WHITE, brillo - 0.65))
+	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(1.0, 0.95, 0.6, (brillo - 0.65) * 1.5))
+
+
+func _abrir_tienda(abrir: bool) -> void:
+	tienda_abierta = abrir
+	if tienda == null:
+		tienda = Control.new()
+		tienda.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tienda.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tienda.draw.connect(_dibujar_tienda)
+		hud.add_child(tienda)
+	tienda.visible = abrir
+	lbl_centro.visible = not abrir
+	btn_ruedita.visible = not abrir
+	tienda.queue_redraw()
+
+
+## Tienda de skins y sombreros (por ahora vacía: se va llenando más adelante).
+func _dibujar_tienda() -> void:
+	var fuente := ThemeDB.fallback_font
+	var panel := Rect2(Vector2(30, 40), Vector2(260, 176))
+	tienda.draw_rect(Rect2(Vector2.ZERO, Vector2(320, 240)), Color(0, 0, 0, 0.55))
+	tienda.draw_rect(panel.grow(2.0), Color(0.08, 0.04, 0.02))
+	tienda.draw_rect(panel, Color(0.42, 0.25, 0.12))
+	for k in 6:  # tablones
+		var y := panel.position.y + 29.0 * k + 3.0
+		tienda.draw_line(Vector2(panel.position.x, y), Vector2(panel.end.x, y), Color(0.3, 0.17, 0.08), 1.0)
+	var titulo := "TIENDA"
+	var tw := fuente.get_string_size(titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
+	tienda.draw_string_outline(fuente, Vector2(160 - tw * 0.5, 62), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0.05, 0.02, 0.0))
+	tienda.draw_string(fuente, Vector2(160 - tw * 0.5, 62), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.86, 0.3))
+	for i in 2:
+		var caja := Rect2(Vector2(42 + 122 * i, 76), Vector2(114, 100))
+		tienda.draw_rect(caja, Color(0.2, 0.11, 0.05))
+		tienda.draw_rect(caja, Color(1.0, 0.86, 0.3, 0.7), false, 1.0)
+		var nombre: String = ["SOMBREROS", "SKINS"][i]
+		var nw := fuente.get_string_size(nombre, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+		tienda.draw_string_outline(fuente, Vector2(caja.get_center().x - nw * 0.5, caja.position.y + 16), nombre, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0))
+		tienda.draw_string(fuente, Vector2(caja.get_center().x - nw * 0.5, caja.position.y + 16), nombre, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
+		var pr := "¡Próximamente!"
+		var pw := fuente.get_string_size(pr, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+		tienda.draw_string(fuente, Vector2(caja.get_center().x - pw * 0.5, caja.get_center().y + 14), pr, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.9, 0.6, 0.8))
+		# Íconito: sombrero o remerita.
+		var ic := caja.get_center() + Vector2(0, -8)
+		if i == 0:
+			tienda.draw_rect(Rect2(ic + Vector2(-14, 4), Vector2(28, 4)), Color(0.9, 0.75, 0.2))
+			tienda.draw_rect(Rect2(ic + Vector2(-8, -8), Vector2(16, 12)), Color(0.9, 0.75, 0.2))
+			tienda.draw_rect(Rect2(ic + Vector2(-8, -1), Vector2(16, 3)), Color(0.7, 0.2, 0.15))
+		else:
+			tienda.draw_colored_polygon(PackedVector2Array([ic + Vector2(-12, -8), ic + Vector2(-5, -10), ic + Vector2(5, -10), ic + Vector2(12, -8), ic + Vector2(14, -2), ic + Vector2(8, -2), ic + Vector2(8, 9), ic + Vector2(-8, 9), ic + Vector2(-8, -2), ic + Vector2(-14, -2)]), Color(0.45, 0.75, 0.95))
+	var tengo := "Tenés %d bananas" % bananas
+	var gw := fuente.get_string_size(tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+	tienda.draw_string_outline(fuente, Vector2(160 - gw * 0.5, 192), tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0, 0, 0))
+	tienda.draw_string(fuente, Vector2(160 - gw * 0.5, 192), tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.86, 0.3))
+	var pie := "T o Esc para volver"
+	var fw := fuente.get_string_size(pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
+	tienda.draw_string(fuente, Vector2(160 - fw * 0.5, 205), pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
+
+
 ## La racha es una banana pixelada que evoluciona:
 ## 0-4 apagada · 5-9 brillante · 10-19 dorada con destellos · 20-34 en llamas ·
 ## 35+ legendaria (blanca-dorada con chispas de colores). Cada agarre hace un "pop"
@@ -2084,6 +2207,10 @@ func _dibujar_lineas_velocidad() -> void:
 ## Anillo que se cierra sobre la próxima rama (celeste = izquierda, naranja = derecha).
 func _dibujar_hud() -> void:
 	_dibujar_textos()
+	if estado == Estado.INICIO or estado == Estado.FIN:
+		_dibujar_contador_bananas()
+		if estado == Estado.INICIO and not tienda_abierta:
+			_dibujar_aviso_tienda()
 	if estado != Estado.BALANCEO:
 		return
 	if lineas > 0.0:
@@ -2140,6 +2267,19 @@ func _cargar_record() -> void:
 	if cf.load("user://record.cfg") == OK:
 		mejor = cf.get_value("momo", "mejor_puntaje", 0.0)
 		mejor_distancia = cf.get_value("momo", "mejor_distancia", 0.0)
+
+
+func _cargar_bananas() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://save.cfg") == OK:
+		bananas = cf.get_value("momo", "bananas", 0)
+
+
+func _guardar_bananas() -> void:
+	var cf := ConfigFile.new()
+	cf.load("user://save.cfg")  # conserva lo que haya (skins, sombreros, etc.)
+	cf.set_value("momo", "bananas", bananas)
+	cf.save("user://save.cfg")
 
 
 func _guardar_record() -> void:

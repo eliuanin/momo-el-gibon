@@ -352,3 +352,14 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 - **21/12: Viento Huracanado apagado por ahora** (`VIENTO_ACTIVO := false` en main.gd).
   Con el viento apagado las chances quedan: tormenta, apagón y estampida ~28 % cada uno,
   tambores ~17 %.
+
+## Bananas (monedas) y tienda (21/12)
+
+- Al terminar cada partida (no en modo práctica) se suma **1 banana cada 10 puntos**.
+  El total se guarda en `user://save.cfg` y se muestra al perder ("+N bananas").
+- En el menú (y al perder) hay un **contador de bananas** arriba a la derecha: banana
+  pixelada con el número adentro, borde negro grueso.
+- Abajo del menú titila "APRETÁ T PARA ABRIR LA TIENDA". **T** (o **Y** en el joystick)
+  abre la tienda solo desde el menú principal; T o Esc la cierran.
+- La tienda por ahora es un **panel provisorio** (Sombreros / Skins, "¡Próximamente!")
+  hasta tener el diseño final.
