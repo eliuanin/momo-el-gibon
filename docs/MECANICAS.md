@@ -393,3 +393,18 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   el agarre, según dónde caiga.
 - Para revisarlo: `godot --headless --path . --fixed-fps 60 --quit-after 20000 -- --autoplay --ritmo`
   imprime cada bicho planeado y en qué tiempo del compás cae cada cachetazo.
+
+## Cocodrilo al compás (21/12)
+
+- El cachetazo del cocodrilo ya caía con el clap (sale en los mismos lugares que los bichos).
+  Ahora también va a tiempo todo lo demás.
+- **Gruñido:** suena en el mismo clap del compás anterior, 4 tiempos de música antes del
+  cachetazo. "Gruñe en un clap y lo cacheteás en ese mismo clap del compás siguiente."
+  A doble tiempo son 2 agarres (1,5 s a 80 BPM, como antes); a tiempo normal son 4 agarres
+  (2,4 s a 100 BPM, 1,5 s a 160). Reemplaza el aviso por segundos (1,5 s a 1,0 s según el BPM).
+- **Salto del agua:** un agarre antes del cachetazo (cae en un tiempo; a doble tiempo, en el clap anterior).
+- **¡ÑAM!:** si no lo cacheteás, muerde en el tiempo siguiente de la música.
+- **Cartel ¡COCO!, borde rojo del anillo y brillo rojo:** destellan con cada tiempo de la
+  música, y el texto cambia de verde a rojo en cada tiempo.
+- Los bichos se deciden 5 agarres antes (antes 4), para que alcance el aviso largo del cocodrilo.
+- `--autoplay --ritmo` imprime también el gruñido (GRRR) y el ¡ÑAM! de cada cocodrilo.

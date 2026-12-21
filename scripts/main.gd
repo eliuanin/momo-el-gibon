@@ -36,11 +36,16 @@ const BICHO_PROB_MAX := 0.55
 # Los cachetazos van al compás de la música: caen con el clap (tiempos 2 y 4).
 # A doble tiempo el clap cae en el medio entre dos agarres; después, junto con un agarre.
 const BICHO_SEPARACION := 1.5  # pulsos mínimos entre dos cachetazos ("pac, plac, pac")
-const BICHO_PLAN_ADELANTE := 4.0  # pulsos: con cuánta anticipación se decide cada bicho (escondido)
+const BICHO_PLAN_ADELANTE := 5.0  # pulsos: con cuánta anticipación se decide cada bicho (escondido)
 const DESTIEMPO_MIN := 10  # cada 10 a 15 bichos, uno sale en el tiempo 3 (fuera del clap)
 const DESTIEMPO_MAX := 15
 const COCO_PROB := 0.35  # chance de cocodrilo (desde COCO_DESDE metros)
 const COCO_DESDE := 40.0
+# El cocodrilo también va al compás: gruñe en el mismo clap del compás anterior (4 tiempos
+# de música antes del cachetazo), salta del agua un agarre antes y, si no lo cacheteás,
+# muerde en el tiempo siguiente.
+const COCO_AVISO_TIEMPOS := 4
+const COCO_SALIDA := 1.0  # en agarres: cuánto antes del cachetazo salta del agua
 const TRAMPA_PROB := 0.25  # chance de que el bicho sea un panal de abejas (no cachetear)
 const BICHO_SALIDA := 0.75  # en balanceos: cuánto antes del cachetazo asoma el bicho
 const PERDIDOS_PARA_CASTIGO := 3
@@ -1414,17 +1419,19 @@ func _tiempos_musica(hasta: float) -> Array:
 ## tiempo 3 del compás, fuera del clap.
 func _planear_bichos() -> void:
 	var hasta := _pulso_agarre(actual) + BICHO_PLAN_ADELANTE
-	for tm in _tiempos_musica(hasta + 0.01):
+	var tiempos := _tiempos_musica(hasta + 0.01)
+	var pulso_de := _pulso_de_tiempo(tiempos)
+	for tm in tiempos:
 		var p: float = tm[0]
 		if p <= planeado_hasta + 0.01 or p > hasta + 0.01:
 			continue
-		_quizas_bicho(p, tm[1], tm[2])
+		_quizas_bicho(p, tm[1], tm[2], pulso_de)
 	planeado_hasta = maxf(planeado_hasta, hasta)
 
 
 ## ¿Va un bicho para cachetear en el pulso `p` (tiempo `tiempo` de la música)?
 ## Nunca dos cachetazos muy seguidos: así queda "pac, plac, pac".
-func _quizas_bicho(p: float, tiempo: int, factor: int) -> void:
+func _quizas_bicho(p: float, tiempo: int, factor: int, pulso_de: Dictionary) -> void:
 	if p < pulso_arranque + BICHOS_DESDE_RAMA or p - ultimo_golpe < BICHO_SEPARACION:
 		return
 	var base := _pulso_agarre(actual)
@@ -1456,8 +1463,9 @@ func _quizas_bicho(p: float, tiempo: int, factor: int) -> void:
 		tipo = Bicho.Tipo.ABEJAS
 	elif distancia >= COCO_DESDE and rng.randf() < COCO_PROB:
 		tipo = Bicho.Tipo.COCODRILO
+	var pulso_aviso := _pulso_aviso_coco(p, tiempo, factor, pulso_de)
 	# Un solo anillo por lado: si este lado está ocupado probamos el otro, y si no, nada.
-	var aviso_nuevo := maxf(_aviso_coco(), _tiempo_aviso()) if tipo == Bicho.Tipo.COCODRILO else _tiempo_aviso()
+	var aviso_nuevo := (p - pulso_aviso) * 60.0 / bpm if tipo == Bicho.Tipo.COCODRILO else _tiempo_aviso()
 	if not _lado_libre(p, lado, aviso_nuevo):
 		lado = -lado
 		if not _lado_libre(p, lado, aviso_nuevo):
@@ -1465,6 +1473,7 @@ func _quizas_bicho(p: float, tiempo: int, factor: int) -> void:
 			return
 	b.armar(tipo, lado)
 	b.pulso_golpe = p
+	b.pulso_aviso = pulso_aviso
 	b.destiempo = destiempo
 	var rama: Dictionary = ramas[j]
 	rama.nodo.add_child(b)
@@ -1482,7 +1491,25 @@ func _quizas_bicho(p: float, tiempo: int, factor: int) -> void:
 	else:
 		bichos_para_destiempo -= 1
 	if log_ritmo:
-		print("bicho planeado: pulso %.1f  tiempo %d del compás%s  (%s)" % [p, en_compas + 1, "  DESTIEMPO" if destiempo else "", "doble tiempo" if factor == 2 else "tiempo normal"])
+		print("bicho planeado: pulso %.1f  tiempo %d del compás%s  (%s)%s" % [p, en_compas + 1, "  DESTIEMPO" if destiempo else "", "doble tiempo" if factor == 2 else "tiempo normal", "  COCODRILO (gruñe en el pulso %.1f)" % pulso_aviso if b.es_coco() else ""])
+
+
+## {tiempo de la música: pulso del juego} para la lista de _tiempos_musica.
+func _pulso_de_tiempo(tiempos: Array) -> Dictionary:
+	var res := {}
+	for tm in tiempos:
+		res[int(tm[1])] = float(tm[0])
+	return res
+
+
+## Pulso en que gruñe el cocodrilo que se cachetea en el pulso `p` (tiempo `tiempo` de
+## la música): el mismo clap del compás anterior, 4 tiempos antes. Si ese tiempo no está
+## en la lista (la música salteó uno al cambiar de ritmo), se cuenta con el factor.
+func _pulso_aviso_coco(p: float, tiempo: int, factor: int, pulso_de: Dictionary) -> float:
+	var antes := tiempo - COCO_AVISO_TIEMPOS
+	if pulso_de.has(antes):
+		return pulso_de[antes]
+	return p - float(COCO_AVISO_TIEMPOS) / factor
 
 
 ## Si el ritmo cambió distinto de lo que se adivinó (el BPM cruzó los 95 antes o
@@ -1491,7 +1518,9 @@ func _quizas_bicho(p: float, tiempo: int, factor: int) -> void:
 func _revisar_bichos_planeados() -> void:
 	var hasta := _pulso_agarre(actual) + BICHO_PLAN_ADELANTE + 1.0
 	var tiempos := {}
-	for tm in _tiempos_musica(hasta):
+	var lista := _tiempos_musica(hasta)
+	var pulso_de := _pulso_de_tiempo(lista)
+	for tm in lista:
 		tiempos[snappedf(tm[0], 0.5)] = tm[1]
 	for i in range(actual, ramas.size()):
 		var b: Bicho = ramas[i].bicho
@@ -1504,6 +1533,10 @@ func _revisar_bichos_planeados() -> void:
 			bien = en_compas == 2 if b.destiempo else (en_compas == 1 or en_compas == 3)
 		elif b.pulso_golpe > hasta:
 			bien = true  # todavía no se puede saber
+		if bien and b.es_coco() and tiempos.has(clave):
+			# Si el ritmo cambió, el gruñido se vuelve a acomodar al clap del compás anterior.
+			var tc := int(tiempos[clave])
+			b.pulso_aviso = _pulso_aviso_coco(b.pulso_golpe, tc, Musica.factor_de(bpm), pulso_de)
 		if not bien:
 			if b.destiempo:
 				bichos_para_destiempo = 0  # que salga en el próximo tiempo 3
@@ -1527,12 +1560,6 @@ func _tiempo_aviso() -> float:
 	return 0.35
 
 
-## Aviso del cocodrilo según el BPM: 1,5 s a 80, 1,25 s a 120 y 1,0 s a 160 o más
-## (interpolado). Nunca menos de 1 s, para no morir de sorpresa.
-func _aviso_coco() -> float:
-	return clampf(1.5 - (bpm - 80.0) * 0.00625, 1.0, 1.5)
-
-
 ## Un solo anillo por lado: el bicho que se cachetea en el pulso `p` del lado `lado`
 ## no puede empezar a avisar mientras el anillo de un bicho anterior de ese lado siga abierto.
 func _lado_libre(p: float, lado: int, aviso_nuevo: float) -> bool:
@@ -1554,10 +1581,13 @@ func _actualizar_bichos() -> void:
 		if b == null or b.resuelto():
 			continue
 		var r := _restante(b)
-		# El cocodrilo avisa mucho antes: se ve poco (está abajo en el agua) y si no lo
-		# cacheteás te come.
-		var aviso_b := maxf(_aviso_coco(), aviso) if b.es_coco() else aviso
-		if b.actualizar(r, aviso_b, BICHO_SALIDA * duracion):
+		# El cocodrilo va al compás: gruñe en el clap del compás anterior y salta del agua
+		# un agarre antes del cachetazo.
+		var aviso_b := (b.pulso_golpe - b.pulso_aviso) * 60.0 / bpm if b.es_coco() else aviso
+		var salida_b := COCO_SALIDA * 60.0 / bpm if b.es_coco() else BICHO_SALIDA * duracion
+		if b.actualizar(r, aviso_b, salida_b):
+			if log_ritmo and b.es_coco():
+				print("GRRR: pulso %.2f (planeado %.1f)  música en el tiempo %.2f del compás" % [_pulso_juego(), b.pulso_aviso, fposmod(musica.tiempo_en(_pulso_juego()), 4.0) + 1.0])
 			if b.es_coco():
 				musica.efecto("grunido", 0.8, 0.9 * b.lado)  # gruñido corto del lado del cocodrilo
 			else:
@@ -1570,8 +1600,12 @@ func _actualizar_bichos() -> void:
 					b.perder()  # dejar pasar el panal está bien: no cuenta como perdido
 					_texto("¡bien!", b.punto_golpe(), Color(0.6, 1.0, 0.6))
 				elif b.es_coco():
-					_comido(b)
-					return
+					# ¡ÑAM! en el tiempo siguiente de la música (medio agarre a doble tiempo).
+					if _pulso_juego() >= b.pulso_golpe + 1.0 / musica.factor() - 0.001:
+						if log_ritmo:
+							print("ÑAM: pulso %.2f  música en el tiempo %.2f del compás" % [_pulso_juego(), fposmod(musica.tiempo_en(_pulso_juego()), 4.0) + 1.0])
+						_comido(b)
+						return
 				else:
 					_bicho_perdido(b)
 
@@ -1750,7 +1784,7 @@ func _dibujar_anillos_bichos() -> void:
 		if b.es_coco():
 			# Anillo grueso que titila y cartel arriba: no se puede pasar por alto.
 			# Anillo verde intenso con borde rojo que destella (choque de peligro).
-			var titila := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 60.0)
+			var titila := 0.25 + 0.75 * _golpe_de_tiempo()  # destella con cada tiempo de la música
 			hud.draw_arc(centro, radio + 2.5, 0.0, TAU, 20, Color(COCO_ROJO, titila), 2.0)
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, COCO_VERDE, 3.0)
 			if b == coco_cartel:
@@ -1773,7 +1807,7 @@ const COCO_AMARILLO := Color(0.98, 0.82, 0.2)  # #FAD133
 ## arriba y abajo (una mandíbula), texto que alterna verde/rojo, tiembla y late.
 func _dibujar_cartel_coco(fuente: Font, c: Vector2) -> void:
 	var ms := Time.get_ticks_msec()
-	var late := 0.5 + 0.5 * sin(ms / 55.0)
+	var late := _golpe_de_tiempo()  # late con cada tiempo de la música
 	c += Vector2(sin(ms / 23.0), cos(ms / 31.0)) * 1.2  # temblor leve
 	c.x = clampf(c.x, 30.0, 290.0)
 	c.y = clampf(c.y, 22.0, 220.0)
@@ -1794,16 +1828,23 @@ func _dibujar_cartel_coco(fuente: Font, c: Vector2) -> void:
 		for tri in [arriba, abajo]:
 			hud.draw_colored_polygon(tri, Color(0.97, 0.95, 0.85))
 			hud.draw_polyline(PackedVector2Array([tri[0], tri[2], tri[1]]), Color(0.02, 0.02, 0.02), 1.0)
-	var col := COCO_VERDE if (ms / 120) % 2 == 0 else COCO_ROJO
+	var col := COCO_VERDE if posmod(floori(musica.tiempo_en(_pulso_juego())), 2) == 0 else COCO_ROJO  # cambia en cada tiempo
 	var tam := 10 + int(late * 1.5)
 	var tp := Vector2(c.x - 18.0, c.y + 4.0)
 	hud.draw_string_outline(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
 	hud.draw_string(fuente, tp, "¡COCO!", HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col)
 
 
+## 1 justo en cada tiempo de la música y se apaga rápido hasta el siguiente (para que
+## lo del cocodrilo titile al compás).
+func _golpe_de_tiempo() -> float:
+	var fase := fposmod(musica.tiempo_en(_pulso_juego()), 1.0)
+	return pow(1.0 - fase, 2.0)
+
+
 ## Brillo rojo abajo, del lado del charco por donde sale el cocodrilo.
 func _dibujar_vineta_coco(lado: int) -> void:
-	var a := 0.38 + 0.14 * sin(Time.get_ticks_msec() / 70.0)
+	var a := 0.32 + 0.22 * _golpe_de_tiempo()
 	var x0 := 0.0 if lado < 0 else 170.0
 	var x1 := 150.0 if lado < 0 else 320.0
 	var borde := x0 if lado < 0 else x1
