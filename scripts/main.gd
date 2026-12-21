@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.5.2"
+const VERSION := "1.6"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -181,6 +181,17 @@ var esmeraldas := 0  # monedas guardadas entre partidas (user://save.cfg)
 var esmeraldas_ganadas := 0  # las que juntó la partida (solo cacheteando bichos)
 var tienda_abierta := false
 var tienda: Control
+# Ranking global (scripts/ranking.gd): tag de 3 letras al hacer récord.
+var ranking: Ranking
+var tiempo_partida := 0.0  # segundos jugados (el ranking lo usa para descartar puntajes imposibles)
+var ingresando_tag := false
+var tag_letras: Array[int] = [0, 0, 0]  # posiciones en Ranking.ALFABETO
+var tag_cursor := 0
+var tag_mensaje := ""
+var tag_mensaje_error := false
+var ultimo_tag := ""
+var ranking_abierto := false
+var panel_ranking: Control
 const ESMERALDAS_BICHO := 1  # cachetazo a un bicho
 const ESMERALDAS_PERFECTO := 2  # cachetazo perfecto (★)
 const ESMERALDAS_COCO := 3  # cachetazo a un cocodrilo
@@ -250,6 +261,7 @@ func _ready() -> void:
 	_registrar_controles()
 	_cargar_record()
 	_cargar_esmeraldas()
+	_cargar_tag()
 	_crear_materiales()
 	Selva.crear_materiales()
 
@@ -260,6 +272,9 @@ func _ready() -> void:
 	musica = Musica.new()
 	musica.consulta_avisos = _avisos_en_pulso
 	add_child(musica)
+	ranking = Ranking.new()
+	add_child(ranking)
+	ranking.envio_listo.connect(_tag_enviado)
 
 	momo = Momo.new()
 	add_child(momo)
@@ -299,6 +314,8 @@ func _ready() -> void:
 	_cam_z = momo.position.z
 	_actualizar_camara(1.0)
 	lbl_centro.text = "MOMO EL GIBÓN\n\nTocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\n\nRécord: %d puntos (%d m)" % [int(mejor), int(mejor_distancia)]
+	if ranking.activo() and not autoplay:
+		ranking.cargar_top()
 	if autoplay:
 		_modo_prueba()
 
@@ -321,6 +338,14 @@ func _registrar_controles() -> void:
 		ja.axis = cachetes[accion][1]
 		ja.axis_value = 1.0
 		InputMap.action_add_event(accion, ja)
+	if not InputMap.has_action("ranking"):
+		InputMap.add_action("ranking")
+		var er := InputEventKey.new()
+		er.physical_keycode = KEY_R
+		InputMap.action_add_event("ranking", er)
+		var jr := InputEventJoypadButton.new()
+		jr.button_index = JOY_BUTTON_X
+		InputMap.action_add_event("ranking", jr)
 	if not InputMap.has_action("tienda"):
 		InputMap.add_action("tienda")
 		var et := InputEventKey.new()
@@ -345,6 +370,20 @@ func _registrar_controles() -> void:
 # ---------------------------------------------------------------- Entrada
 
 func _unhandled_input(event: InputEvent) -> void:
+	if ingresando_tag:
+		_input_tag(event)
+		return
+	# Ranking: R (o X en el joystick) lo abre en el menú y al perder; R / Esc lo cierran.
+	if ranking_abierto:
+		var esc: bool = event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE
+		if event.is_action_pressed("ranking") or esc:
+			_abrir_ranking(false)
+		elif event.is_action_pressed("mano_izq") or event.is_action_pressed("mano_der"):
+			if estado == Estado.FIN:
+				_toque(0)  # al perder, una flecha vuelve a jugar igual que siempre
+			else:
+				_abrir_ranking(false)
+		return
 	# Tienda: solo desde el menú principal. T (o Y en el joystick) / Esc la cierran.
 	if tienda_abierta:
 		if event.is_action_pressed("tienda") or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
@@ -353,6 +392,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if btn_ruedita.visible:
 			_abrir_sonido(not panel_sonido.visible)
+		return
+	if event.is_action_pressed("ranking") and ranking.activo() and estado in [Estado.INICIO, Estado.FIN] and not panel_sonido.visible:
+		_abrir_ranking(true)
 		return
 	if event.is_action_pressed("tienda") and estado == Estado.INICIO and not panel_sonido.visible:
 		_abrir_tienda(true)
@@ -551,6 +593,7 @@ func _process(delta: float) -> void:
 			_posar_colgado(sin(Time.get_ticks_msec() / 600.0) * 0.08)
 		Estado.BALANCEO:
 			t += delta
+			tiempo_partida += delta
 			if sosteniendo and not autoplay and tecla_largo != "" and not Input.is_action_pressed(tecla_largo):
 				_soltar_largo()  # por si se perdió el evento de soltar (por ejemplo, la ventana perdió el foco)
 			if estado != Estado.BALANCEO:
@@ -815,8 +858,10 @@ func _terminar() -> void:
 		esmeraldas += esmeraldas_ganadas
 		_guardar_esmeraldas()
 	btn_ruedita.visible = true
-	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d esmeraldas\n\nTocá una flecha para volver a jugar" % [
-		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), esmeraldas_ganadas]
+	lbl_centro.text = _texto_fin(record)
+	# Récord nuevo: como en los arcade, se deja un tag para el ranking global.
+	if record and ranking.activo() and int(puntaje) > 0:
+		_empezar_tag()
 	if autoplay:
 		print("Distancia: %d m  Puntaje: %d" % [int(distancia), int(puntaje)])
 
@@ -2554,6 +2599,8 @@ func _actualizar_hud(delta: float) -> void:
 	cartel_invertido_t = maxf(cartel_invertido_t - delta, 0.0)
 	lbl_feedback.modulate.a = clampf(feedback_t / 0.3, 0.0, 1.0)
 	hud.queue_redraw()
+	if ranking_abierto:
+		panel_ranking.queue_redraw()
 
 
 ## Brillito del PERFECTO: anillo que se abre rápido y chispitas pixeladas hacia afuera.
@@ -2596,8 +2643,12 @@ func _dibujar_hud() -> void:
 	if estado == Estado.INICIO or estado == Estado.FIN:
 		_dibujar_contador_esmeraldas()
 		_dibujar_version()
-		if estado == Estado.INICIO and not tienda_abierta:
+		if estado == Estado.INICIO and not tienda_abierta and not ranking_abierto:
 			_dibujar_aviso_tienda()
+			if ranking.activo():
+				_dibujar_aviso_ranking()
+		if ingresando_tag:
+			_dibujar_tag()
 	if estado != Estado.BALANCEO:
 		return
 	if lineas > 0.0:
@@ -2883,6 +2934,289 @@ func _modo_prueba() -> void:
 			img.save_png(ruta)
 			print("Captura: ", ProjectSettings.globalize_path(ruta), "  distancia: %d m  bpm: %d" % [int(distancia), int(bpm)]))
 	get_tree().create_timer(1.0).timeout.connect(_arrancar)
+
+
+# ---------------------------------------------------------------- Ranking global
+
+func _texto_fin(record: bool) -> String:
+	var txt := motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d esmeraldas\n\nTocá una flecha para volver a jugar" % [
+		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), esmeraldas_ganadas]
+	if ranking.activo() and not autoplay:
+		txt += "\nR: ver el ranking"
+	return txt
+
+
+func _empezar_tag() -> void:
+	ingresando_tag = true
+	btn_ruedita.visible = false
+	_abrir_sonido(false)
+	tag_cursor = 0
+	tag_mensaje = ""
+	tag_mensaje_error = false
+	for i in Ranking.LARGO_TAG:
+		var ch := ultimo_tag[i] if i < ultimo_tag.length() else "A"
+		tag_letras[i] = maxi(Ranking.ALFABETO.find(ch), 0)
+	lbl_centro.text = motivo_fin + "\n%d puntos  (%d m)\n¡NUEVO RÉCORD!\nDejá tu tag para el ranking" % [int(puntaje), int(distancia)]
+
+
+func _tag_actual() -> String:
+	var tag := ""
+	for i in tag_letras:
+		tag += Ranking.ALFABETO[i]
+	return tag
+
+
+## Cargar el tag: se puede escribir directo, o como en los arcade, arriba/abajo
+## cambia la letra e izquierda/derecha cambia de casillero. Enter guarda, Esc no.
+func _input_tag(event: InputEvent) -> void:
+	if ranking.estado_envio == Ranking.Estado.CARGANDO:
+		return  # esperando a que se guarde
+	var n := Ranking.ALFABETO.length()
+	var accion := ""
+	if event is InputEventKey and event.pressed:
+		var k: int = event.keycode
+		var ch := char(event.unicode).to_upper() if event.unicode > 0 else ""
+		if k == KEY_UP or k == KEY_KP_8:
+			accion = "subir"
+		elif k == KEY_DOWN or k == KEY_KP_2:
+			accion = "bajar"
+		elif event.echo:
+			return
+		elif k == KEY_LEFT or k == KEY_BACKSPACE:
+			accion = "izq"
+		elif k == KEY_RIGHT:
+			accion = "der"
+		elif k == KEY_ENTER or k == KEY_KP_ENTER:
+			accion = "guardar"
+		elif k == KEY_ESCAPE:
+			accion = "saltear"
+		elif ch.length() == 1 and Ranking.ALFABETO.contains(ch):
+			tag_letras[tag_cursor] = Ranking.ALFABETO.find(ch)
+			tag_cursor = mini(tag_cursor + 1, Ranking.LARGO_TAG - 1)
+			tag_mensaje = ""
+			sfx.play("conga", 2.0, -6.0)
+			return
+	elif event is InputEventJoypadButton and event.pressed:
+		match event.button_index:
+			JOY_BUTTON_DPAD_UP: accion = "subir"
+			JOY_BUTTON_DPAD_DOWN: accion = "bajar"
+			JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER: accion = "izq"
+			JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER: accion = "der"
+			JOY_BUTTON_A, JOY_BUTTON_START: accion = "guardar"
+			JOY_BUTTON_B: accion = "saltear"
+	if accion in ["subir", "bajar", "izq", "der"]:
+		sfx.play("conga", 2.0, -6.0)
+	match accion:
+		"subir":
+			tag_letras[tag_cursor] = (tag_letras[tag_cursor] + 1) % n
+			tag_mensaje = ""
+		"bajar":
+			tag_letras[tag_cursor] = (tag_letras[tag_cursor] - 1 + n) % n
+			tag_mensaje = ""
+		"izq":
+			tag_cursor = maxi(tag_cursor - 1, 0)
+		"der":
+			tag_cursor = mini(tag_cursor + 1, Ranking.LARGO_TAG - 1)
+		"guardar":
+			var tag := _tag_actual()
+			if not Ranking.tag_valido(tag):
+				tag_mensaje = "Ese tag no se puede. Probá otro"
+				tag_mensaje_error = true
+				return
+			ultimo_tag = tag
+			_guardar_tag()
+			tag_mensaje = "Guardando..."
+			tag_mensaje_error = false
+			ranking.enviar(tag, int(puntaje), int(distancia), agarres_total, maxi(int(tiempo_partida), 1), VERSION)
+		"saltear":
+			_terminar_tag()
+
+
+func _tag_enviado() -> void:
+	if not ingresando_tag:
+		return
+	if ranking.estado_envio == Ranking.Estado.LISTO:
+		_terminar_tag()
+		_abrir_ranking(true)
+	else:
+		tag_mensaje = "No se pudo guardar. Enter: reintentar   Esc: dejarlo"
+		tag_mensaje_error = true
+
+
+func _terminar_tag() -> void:
+	ingresando_tag = false
+	tag_mensaje = ""
+	lbl_centro.text = _texto_fin(true)
+	btn_ruedita.visible = true
+
+
+## Los tres casilleros del tag, el elegido titila y tiene flechitas arriba y abajo.
+func _dibujar_tag() -> void:
+	var fuente := ThemeDB.fallback_font
+	var ms := Time.get_ticks_msec()
+	var y := 150.0
+	var ancho := 22.0
+	var sep := 6.0
+	var x0 := 160.0 - (ancho * 3.0 + sep * 2.0) * 0.5
+	var amarillo := Color(1.0, 0.86, 0.3)
+	for i in Ranking.LARGO_TAG:
+		var caja := Rect2(Vector2(x0 + (ancho + sep) * i, y), Vector2(ancho, 26))
+		var elegido := i == tag_cursor
+		hud.draw_rect(caja.grow(1.0), Color(0.02, 0.02, 0.02))
+		hud.draw_rect(caja, Color(0.2, 0.11, 0.05) if not elegido else Color(0.36, 0.2, 0.08))
+		var borde := amarillo if elegido else Color(1, 1, 1, 0.35)
+		if elegido and (ms / 250) % 2 == 0:
+			borde = Color.WHITE
+		hud.draw_rect(caja, borde, false, 1.0)
+		var letra := Ranking.ALFABETO[tag_letras[i]]
+		var tam := 18
+		var w := fuente.get_string_size(letra, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+		var p := Vector2(caja.get_center().x - w * 0.5, caja.end.y - 6.0)
+		hud.draw_string_outline(fuente, p, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 4, Color(0.02, 0.02, 0.02))
+		hud.draw_string(fuente, p, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, amarillo if elegido else Color.WHITE)
+		if elegido:  # flechitas dibujadas (la fuente no tiene esos caracteres)
+			var cx := caja.get_center().x
+			hud.draw_colored_polygon(PackedVector2Array([Vector2(cx, y - 7), Vector2(cx - 4, y - 3), Vector2(cx + 4, y - 3)]), amarillo)
+			hud.draw_colored_polygon(PackedVector2Array([Vector2(cx, caja.end.y + 7), Vector2(cx - 4, caja.end.y + 3), Vector2(cx + 4, caja.end.y + 3)]), amarillo)
+	var lineas_ayuda := ["Escribí las letras, o cambialas con arriba y abajo", "Enter: guardar      Esc: no guardar"]
+	if tag_mensaje != "":
+		lineas_ayuda = [tag_mensaje]
+	for j in lineas_ayuda.size():
+		var txt: String = lineas_ayuda[j]
+		var tam := 9
+		var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+		var p := Vector2(160.0 - w * 0.5, 198.0 + 11.0 * j)
+		var col := Color(1, 1, 1, 0.85)
+		if tag_mensaje != "":
+			col = Color(1.0, 0.45, 0.35) if tag_mensaje_error else amarillo
+		hud.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
+		hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col)
+
+
+## Aviso en el menú, arriba del de la tienda.
+func _dibujar_aviso_ranking() -> void:
+	var fuente := ThemeDB.fallback_font
+	var txt := "R: RANKING GLOBAL"
+	var tam := 9
+	var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+	var p := Vector2(160.0 - w * 0.5, 212.0)
+	hud.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
+	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(0.75, 0.95, 1.0))
+
+
+func _abrir_ranking(abrir: bool) -> void:
+	ranking_abierto = abrir
+	if panel_ranking == null:
+		panel_ranking = Control.new()
+		panel_ranking.set_anchors_preset(Control.PRESET_FULL_RECT)
+		panel_ranking.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel_ranking.draw.connect(_dibujar_ranking)
+		hud.add_child(panel_ranking)
+	panel_ranking.visible = abrir
+	lbl_centro.visible = not abrir
+	btn_ruedita.visible = not abrir and not ingresando_tag
+	if abrir:
+		_abrir_sonido(false)
+		if ranking.estado_top != Ranking.Estado.CARGANDO:
+			ranking.cargar_top()
+	panel_ranking.queue_redraw()
+
+
+## Tabla del ranking: top 10 de todos los jugadores. Tu puntaje recién guardado
+## titila; si no entró en el top, va abajo con su puesto.
+func _dibujar_ranking() -> void:
+	var c := panel_ranking
+	var fuente := ThemeDB.fallback_font
+	var amarillo := Color(1.0, 0.86, 0.3)
+	var panel := Rect2(Vector2(36, 10), Vector2(248, 214))
+	c.draw_rect(Rect2(Vector2.ZERO, Vector2(320, 240)), Color(0, 0, 0, 0.6))
+	c.draw_rect(panel.grow(2.0), Color(0.08, 0.04, 0.02))
+	c.draw_rect(panel, Color(0.3, 0.17, 0.08))
+	c.draw_rect(panel.grow(-3.0), Color(1.0, 0.86, 0.3, 0.35), false, 1.0)
+	var titulo := "RANKING GLOBAL"
+	var tw := fuente.get_string_size(titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	c.draw_string_outline(fuente, Vector2(160 - tw * 0.5, 31), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color(0.05, 0.02, 0.0))
+	c.draw_string(fuente, Vector2(160 - tw * 0.5, 31), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 15, amarillo)
+	# Columnas: puesto, tag, puntos, metros.
+	var cols := [74.0, 84.0, 206.0, 262.0]
+	var gris := Color(1, 1, 1, 0.6)
+	_celda(c, "TAG", cols[1], 44, 8, gris, false)
+	_celda(c, "PUNTOS", cols[2], 44, 8, gris, true)
+	_celda(c, "METROS", cols[3], 44, 8, gris, true)
+	var top := ranking.top
+	var y := 58.0
+	var paso := 13.0
+	var estoy := false
+	var titila := (Time.get_ticks_msec() / 220) % 2 == 0
+	for i in top.size():
+		var fila: Dictionary = top[i]
+		var mia: bool = ranking.mi_id != "" and fila.id == ranking.mi_id
+		estoy = estoy or mia
+		_fila_ranking(c, i + 1, fila, y, cols, mia, titila)
+		y += paso
+	var aviso := ""
+	if top.is_empty():
+		match ranking.estado_top:
+			Ranking.Estado.CARGANDO, Ranking.Estado.NADA:
+				aviso = "Cargando..."
+			Ranking.Estado.ERROR:
+				aviso = "No se pudo cargar el ranking.\nRevisá la conexión."
+			_:
+				aviso = "Todavía no hay nadie.\n¡Sé el primero!"
+	elif ranking.estado_top == Ranking.Estado.ERROR:
+		aviso = "(sin conexión: puede estar viejo)"
+	if aviso != "":
+		var ay := 112.0 if top.is_empty() else 58.0 + paso * top.size() + 4.0
+		for linea in aviso.split("\n"):
+			var w := fuente.get_string_size(linea, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
+			c.draw_string(fuente, Vector2(160 - w * 0.5, ay), linea, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1, 1, 1, 0.85))
+			ay += 13.0
+	# Tu puntaje recién guardado, si quedó afuera del top.
+	if not estoy and ranking.mi_id != "" and ranking.mi_posicion > Ranking.CANTIDAD_TOP and not top.is_empty():
+		var yy := 58.0 + paso * Ranking.CANTIDAD_TOP + 2.0
+		_celda(c, "...", cols[0], yy - 4.0, 9, gris, true)
+		_fila_ranking(c, ranking.mi_posicion, ranking.mi_entrada, yy + 9.0, cols, true, titila)
+	var pie := "R o Esc: cerrar" + ("      Flecha: jugar de nuevo" if estado == Estado.FIN else "")
+	var fw := fuente.get_string_size(pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
+	c.draw_string(fuente, Vector2(160 - fw * 0.5, 219), pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.75))
+
+
+func _fila_ranking(c: Control, puesto: int, fila: Dictionary, y: float, cols: Array, mia: bool, titila: bool) -> void:
+	var col := Color.WHITE
+	if puesto == 1:
+		col = Color(1.0, 0.86, 0.3)  # oro
+	elif puesto == 2:
+		col = Color(0.85, 0.88, 0.95)  # plata
+	elif puesto == 3:
+		col = Color(0.95, 0.65, 0.4)  # bronce
+	if mia:
+		c.draw_rect(Rect2(Vector2(44, y - 10), Vector2(232, 13)), Color(1.0, 0.86, 0.3, 0.35 if titila else 0.15))
+		col = Color(1.0, 1.0, 0.6) if titila else Color.WHITE
+	_celda(c, str(puesto), cols[0], y, 10, col, true)
+	_celda(c, str(fila.get("tag", "???")), cols[1], y, 10, col, false)
+	_celda(c, str(fila.get("puntaje", 0)), cols[2], y, 10, col, true)
+	_celda(c, "%d m" % int(fila.get("distancia", 0)), cols[3], y, 10, col, true)
+
+
+## Texto en una columna: `derecha` alinea el final en x (números), si no el comienzo.
+func _celda(c: Control, txt: String, x: float, y: float, tam: int, col: Color, derecha: bool) -> void:
+	var fuente := ThemeDB.fallback_font
+	var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x if derecha else 0.0
+	c.draw_string_outline(fuente, Vector2(x - w, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.05, 0.02, 0.0))
+	c.draw_string(fuente, Vector2(x - w, y), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col)
+
+
+func _cargar_tag() -> void:
+	var cf := ConfigFile.new()
+	if cf.load("user://save.cfg") == OK:
+		ultimo_tag = str(cf.get_value("momo", "tag", ""))
+
+
+func _guardar_tag() -> void:
+	var cf := ConfigFile.new()
+	cf.load("user://save.cfg")  # conserva lo que haya
+	cf.set_value("momo", "tag", ultimo_tag)
+	cf.save("user://save.cfg")
 
 
 # ---------------------------------------------------------------- Récord

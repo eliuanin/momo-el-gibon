@@ -1,0 +1,26 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /puntajes/{id} {
+      allow read: if true;
+      allow create: if valido(request.resource.data);
+      allow update, delete: if false;
+    }
+    function valido(d) {
+      return d.keys().hasOnly(['tag', 'puntaje', 'distancia', 'agarres', 'segundos', 'version', 'fecha'])
+        && d.keys().hasAll(['tag', 'puntaje', 'distancia', 'agarres', 'segundos', 'version', 'fecha'])
+        && d.tag is string && d.tag.matches('[A-Z0-9]{3}')
+        && !(d.tag in ['PUT', 'PTO', 'PTA', 'PIJ', 'CUL', 'ORT', 'CHT', 'MRD', 'SEX', 'NAZ', 'KKK',
+                       'FAG', 'FUK', 'FCK', 'FUC', 'ASS', 'CUM', 'DIK', 'DIC', 'COK', 'TIT', 'NIG', 'NGR', 'JOT'])
+        && d.puntaje is int && d.puntaje > 0 && d.puntaje <= 5000000
+        && d.distancia is int && d.distancia >= 0
+        && d.agarres is int && d.agarres > 0
+        && d.segundos is int && d.segundos > 0
+        && d.distancia <= d.agarres * 5 + 20
+        && d.agarres <= d.segundos * 4 + 10
+        && d.puntaje <= d.distancia * (d.agarres + 2) / 2 + 200 * d.agarres / 18 + 200
+        && d.version is string && d.version.size() <= 12
+        && d.fecha == request.time;
+    }
+  }
+}
