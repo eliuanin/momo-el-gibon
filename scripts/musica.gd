@@ -63,6 +63,7 @@ var _eco_fb := 0.45
 var _aullido_lado := 1.0
 var estampida := false  # main.gd: en la estampida se refuerza la percusión
 var racha_actual := 0  # main.gd: con la racha se van sumando capas ("se arma la canción")
+var tambores := false  # main.gd: Ritmo de Tambores, el tambor marca cada agarre
 var _duck := 0.0  # 1 = la música se corre un toque para dejar pasar un golpe/aviso
 var _ultima_riff := 69  # última nota del riff que sonó (el cachetazo la sigue en racha)
 const CRITICOS := ["grunido", "zumbido"]  # avisos que corren la música (ducking)
@@ -117,7 +118,7 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 		# Pasa-bajos breve cuando perdés el envión (agarre "casi").
 		_lp += (mus - _lp) * lerpf(1.0, 0.06, _filtro)
 		_duck = maxf(_duck - 1.0 / (0.1 * RATE), 0.0)  # ~100 ms
-		var m := _lp * (1.0 - 0.4 * _duck) * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
+		var m := _lp * (1.0 - 0.4 * _duck) * (0.6 if tambores else 1.0) * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
 		salida[j] = Vector2(_limitar(m.x), _limitar(m.y))
 	_gen.push_buffer(salida)
 
@@ -181,10 +182,17 @@ func _revisar_avisos(pj: float) -> void:
 			var lado: int = consulta_avisos.call(_aviso_hecho / 4).rama
 			if lado != 0:
 				_tocar("aviso_izq" if lado < 0 else "aviso_der", 0.55, 0.9 * lado, true)
+				if tambores:
+					# Ritmo de Tambores: tambor seco y al frente justo en el agarre,
+					# del lado de la rama; la música se corre para que se escuche limpio.
+					_tocar("tambor_guia", 1.3, 0.6 * lado, true)
+					_duck = 1.0
 		elif q == 2:
 			var prox: int = consulta_avisos.call(_aviso_hecho / 4 + 1).rama
 			if prox != 0:
 				_tocar("aviso_izq" if prox < 0 else "aviso_der", 0.2, 0.9 * prox, true)
+				if tambores:
+					_tocar("tambor_guia", 0.4, 0.6 * prox, true)  # "preparate": golpe suave antes
 			var q4: Dictionary = consulta_avisos.call(_aviso_hecho / 4)
 			if q4.bicho != 0:
 				_tocar("silbido_izq" if q4.bicho < 0 else "silbido_der", 0.45, 0.9 * q4.bicho, true)
@@ -396,6 +404,8 @@ func _armar_muestras() -> void:
 	_muestras["orangutan"] = _orangutan(105.0, 7)
 	_muestras["orangutan_b"] = _orangutan(82.0, 8)
 	_muestras["risotada"] = _risotada()
+	_muestras["rafaga"] = _rafaga()
+	_muestras["tambor_guia"] = _tambor_guia()
 	for b in BAJOS:
 		_muestras["bajo_%d" % b] = _bajo(_hz(b))
 		_muestras["bajo_%d" % (b + 12)] = _bajo(_hz(b + 12))
@@ -574,6 +584,38 @@ func _hojas() -> PackedFloat32Array:
 		var x := _rng.randf_range(-1.0, 1.0)
 		b[i] = (x - prev * 0.6) * sin(PI * t) * (0.6 + 0.4 * sin(t * 60.0)) * 0.7
 		prev = x
+	return b
+
+
+## Tambor guía del Ritmo de Tambores: golpe seco, con cuerpo y ataque claro.
+func _tambor_guia() -> PackedFloat32Array:
+	var b := _buffer(0.2)
+	var fase := 0.0
+	var prev := 0.0
+	for i in b.size():
+		var t := i / RATE
+		fase += TAU * 190.0 * (1.0 + 0.5 * exp(-t * 50.0)) / RATE
+		var x := _rng.randf_range(-1.0, 1.0)
+		var chasquido := (x - prev) * exp(-t * 120.0)
+		prev = x
+		b[i] = tanh((sin(fase) * exp(-t * 22.0) + chasquido * 0.7) * 1.6) * 0.9
+	return b
+
+
+## Ráfaga de viento: ruido filtrado que crece y se va, con silbido suave.
+func _rafaga() -> PackedFloat32Array:
+	var b := _buffer(2.4)
+	var lp := 0.0
+	var lp2 := 0.0
+	var fase := 0.0
+	for i in b.size():
+		var t := float(i) / b.size()
+		var env := pow(sin(PI * t), 1.5)
+		var corte := 0.02 + 0.08 * env
+		lp += corte * (_rng.randf_range(-1.0, 1.0) - lp)
+		lp2 += corte * (lp - lp2)
+		fase += TAU * lerpf(380.0, 620.0, env) / RATE
+		b[i] = (lp2 * 9.0 + sin(fase) * 0.06 * env) * env * 0.8
 	return b
 
 

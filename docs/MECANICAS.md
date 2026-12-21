@@ -328,3 +328,27 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   lado), dos al arrancar y cada 3–4 ramas durante el evento.
 - Estampida más difícil: ritmo +30 % (antes +20 %, tope 185 BPM), ventana de toque 20 %
   más chica, y la cámara tiembla en cada agarre (la manada sacude los árboles).
+
+## Eventos nuevos: Viento Huracanado y Ritmo de Tambores (20/12)
+
+- **Chances de evento** (cada 150–260 m, el primero a 120 m): tormenta, apagón y
+  estampida 25 % cada uno, Ritmo de Tambores 15 %, Viento Huracanado 10 %. Ya no se
+  fuerza la estampida como primer evento.
+- **Viento Huracanado ("¡VIENTO!")**: 15 ramas, sin bichos ni cocodrilos, ritmo ×0,85
+  (suave). Las primeras 2 ramas son de gracia; después **los controles van al revés**
+  (izquierda agarra la derecha, también en joystick). Hojas cruzando rápido, Momo
+  inclinado con el casco flameando, ícono de flechas cruzadas abajo (titila cuando está
+  invertido) y ráfagas de viento de fondo. Al terminar: "controles normales".
+- **Ritmo de Tambores ("¡ESCUCHÁ!")**: aviso 2 ramas antes con redoble seco e ícono de
+  tambor. Dura 16 ramas: los anillos de las ramas quedan al 20 % y un tambor seco, al
+  frente y del lado de la rama, marca exactamente cada agarre; la música se corre un
+  toque en cada golpe.
+- Ajustes (20/12 noche): al invertirse los controles aparece un cartel grande
+  "¡CONTROLES INVERTIDOS!" abajo al centro. Mientras dura, el anillo de cada rama toma
+  el color y la flecha de la TECLA que hay que apretar (rama izquierda = naranja con →).
+  En los Tambores los anillos ya no son transparentes: los tapan hojas que se mueven, y
+  el ritmo se marca más (golpe suave de "preparate" medio pulso antes, golpe fuerte en
+  el agarre y la música 40 % más baja).
+- **21/12: Viento Huracanado apagado por ahora** (`VIENTO_ACTIVO := false` en main.gd).
+  Con el viento apagado las chances quedan: tormenta, apagón y estampida ~28 % cada uno,
+  tambores ~17 %.

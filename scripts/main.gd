@@ -53,6 +53,13 @@ const ESTAMPIDA_BPM := 1.3  # +30 % de velocidad
 const ESTAMPIDA_VENTANA := 0.8  # y la ventana de toque 20 % más chica
 const ESTAMPIDA_BPM_MAX := 185.0
 const ESTAMPIDA_BONUS := 200.0
+const VIENTO_ACTIVO := false  # apagado por ahora; poner true para volver a activarlo
+const VIENTO_RAMAS := 15
+const VIENTO_GRACIA := 2  # ramas antes de que se inviertan los controles
+const VIENTO_BPM := 0.85  # el ritmo baja un poco para dar margen mental
+const TAMBORES_RAMAS := 16
+const TAMBORES_AVISO := 2
+const TAMBORES_ANILLO := 0.2  # opacidad de los anillos: hay que guiarse por el oído
 const BRILLO_DURACION := 0.15
 const TORMENTA_VENTANA := 0.65  # con lluvia las ramas resbalan: ventana más chica
 const RACHA_MEDIA := 5  # la música suma bongós y clave
@@ -93,7 +100,7 @@ var comido_por: Bicho  # si el cocodrilo se comió a Momo
 var tiempo_comido := 0.0
 var motivo_fin := "¡Momo se cayó!"
 
-enum Evento { NINGUNO, TORMENTA, APAGON, ESTAMPIDA }
+enum Evento { NINGUNO, TORMENTA, APAGON, ESTAMPIDA, VIENTO, TAMBORES }
 var evento := Evento.NINGUNO
 var evento_visual := Evento.NINGUNO  # sigue hasta que se termina de ir el efecto
 var evento_fin := 0  # en qué agarre termina
@@ -129,12 +136,17 @@ var flash_cuadros := 0
 var sacudida := 0.0
 # Estampida de monos
 var estampida_desde := -1  # agarre en que arranca (incluye el aviso)
+var sin_bichos_hasta := -1  # hasta qué agarre no salen bichos (estampida, viento)
+var viento_invierte_desde := -1  # agarre desde el que los controles van al revés
+var viento_lean := 0.0  # inclinación de Momo por el viento
+var viento_rafaga_t := 0.0
+var cartel_invertido_t := 0.0
+var tambores_desde := -1  # agarre en que se anunció el Ritmo de Tambores
 var estampida_hasta := -1
 var bpm_mult := 1.0
 var proximo_grito := 0
 var banana_salto := 0.0  # saltito de la banana al sumar racha
 var banana_sacudon := 0.0  # sacudida corta al perder la racha
-var hubo_estampida := false
 var cartel_t := 0.0  # tiempo que un cartel de evento no se deja pisar
 
 var rng := RandomNumberGenerator.new()
@@ -293,6 +305,8 @@ func _toque(lado: int) -> void:
 		Estado.BALANCEO:
 			if lado == 0:
 				return
+			if controles_invertidos():
+				lado = -lado  # ¡viento! izquierda agarra la derecha y al revés
 			_intentar_agarre(lado)
 
 
@@ -412,6 +426,8 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	bpm = lerpf(BPM_INICIO, BPM_MAX, clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0))
 	if bpm_mult > 1.0:
 		bpm = minf(bpm * bpm_mult, maxf(ESTAMPIDA_BPM_MAX, bpm))
+	elif bpm_mult < 1.0:
+		bpm *= bpm_mult  # viento: un poco más lento
 	duracion = 60.0 / bpm
 	_generar_adelante()
 	_borrar_atras()
@@ -452,7 +468,7 @@ func _process(delta: float) -> void:
 				_trans_mano_l *= dec
 				_trans_mano_r *= dec
 				agarre_t += delta
-				var mult_obj := ESTAMPIDA_BPM if evento == Evento.ESTAMPIDA else 1.0
+				var mult_obj := ESTAMPIDA_BPM if evento == Evento.ESTAMPIDA else (VIENTO_BPM if evento == Evento.VIENTO else 1.0)
 				bpm_mult = move_toward(bpm_mult, mult_obj, (ESTAMPIDA_BPM - 1.0) * delta / 0.6)
 				if casi_t >= 0.0:
 					casi_t += delta
@@ -534,6 +550,9 @@ func _posar_balanceo() -> void:
 		piernas -= 0.9 * sin(PI * clampf(p / 0.3, 0.0, 1.0))
 		casco.x = 0.45 * sin(agarre_t * 22.0) * exp(-agarre_t * 7.0)
 	cuerpo.y -= 0.16 * rebote
+	# Viento: Momo inclinado hacia un costado y el casco flameando.
+	inclina += viento_lean
+	casco.z += 0.22 * sin(Time.get_ticks_msec() / 40.0) * (viento_lean / 0.2)
 	momo.position = cuerpo + _trans_pos
 	momo.rotation = Vector3(lerpf(0.25, -0.25, p) + 0.25 * rebote, 0, -a.x * 0.25 * sin(PI * p) + inclina) + _trans_rot
 	momo.legs.rotation.x = piernas
@@ -728,6 +747,7 @@ func _actualizar_musica(delta: float) -> void:
 		elif racha >= RACHA_MEDIA:
 			intensidad = 1
 	musica.estampida = evento == Evento.ESTAMPIDA
+	musica.tambores = evento == Evento.TAMBORES
 	musica.racha_actual = racha if estado == Estado.BALANCEO else 0
 	musica.actualizar(pulso, seg, intensidad, delta)
 
@@ -807,14 +827,32 @@ func _revisar_eventos() -> void:
 		musica.efecto("orangutan", 0.95, 0.7)
 		sacudida = 1.0
 		return
-	if evento == Evento.NINGUNO and estampida_desde < 0 and distancia >= proximo_evento_m:
-		var tirada := rng.randf()
-		# El primer evento de cada partida es siempre la estampida, para conocerla.
-		if not hubo_estampida or tirada < 1.0 / 3.0:
-			hubo_estampida = true
+	# Ritmo de Tambores anunciado: arranca después de las ramas de aviso.
+	if evento == Evento.NINGUNO and tambores_desde >= 0 and agarres_total >= tambores_desde + TAMBORES_AVISO:
+		tambores_desde = -1
+		evento = Evento.TAMBORES
+		evento_visual = evento
+		evento_fin = agarres_total + TAMBORES_RAMAS
+		_feedback("¡ESCUCHÁ!\nseguí el tambor", Color(1.0, 0.8, 0.5), 2.0)
+		return
+	if evento == Evento.VIENTO and agarres_total == viento_invierte_desde:
+		_feedback("← agarra la derecha →", Color(0.7, 1.0, 0.9), 2.0)
+		cartel_invertido_t = 2.8
+		musica.efecto("rafaga", 0.6, 0.0)
+	if evento == Evento.NINGUNO and estampida_desde < 0 and tambores_desde < 0 and distancia >= proximo_evento_m:
+		# Chances: tormenta, apagón y estampida 25 % cada uno, tambores 15 %, viento 10 %.
+		# Con el viento apagado se sortea solo entre los demás (mismas proporciones).
+		var tirada := rng.randf() * (1.0 if VIENTO_ACTIVO else 0.9)
+		if tirada < 0.25:
 			_anunciar_estampida()
 			return
-		evento = Evento.TORMENTA if tirada < 2.0 / 3.0 else Evento.APAGON
+		if tirada >= 0.9:
+			_empezar_viento()
+			return
+		if tirada >= 0.75:
+			_anunciar_tambores()
+			return
+		evento = Evento.TORMENTA if tirada < 0.5 else Evento.APAGON
 		evento_visual = evento
 		evento_fin = agarres_total + EVENTO_RAMAS
 		if evento == Evento.TORMENTA:
@@ -828,6 +866,9 @@ func _revisar_eventos() -> void:
 			estampida_desde = -1
 			estampida_hasta = -1
 			_feedback("¡TE ESCAPASTE!\n+%d pts" % int(ESTAMPIDA_BONUS), Color(1.0, 0.85, 0.3), 2.0)
+		elif evento == Evento.VIENTO:
+			viento_invierte_desde = -1
+			_feedback("¡Pasó el viento!\ncontroles normales", Color(0.8, 1.0, 0.8), 2.0)
 		else:
 			_feedback("¡Pasó!", Color(0.8, 1.0, 0.8), 1.2)
 		evento = Evento.NINGUNO
@@ -844,17 +885,49 @@ func _revisar_eventos() -> void:
 func _anunciar_estampida() -> void:
 	estampida_desde = agarres_total
 	estampida_hasta = agarres_total + ESTAMPIDA_AVISO + ESTAMPIDA_RAMAS
-	for i in range(actual + 1, ramas.size()):
-		var g := agarres_total + (i - actual)
-		var b: Bicho = ramas[i].bicho
-		if b != null and g <= estampida_hasta + 1:
-			b.queue_free()
-			ramas[i].bicho = null
+	_sacar_bichos_hasta(estampida_hasta)
 	# Aviso bien fuerte: manada de monos de un lado y del otro.
 	musica.efecto("orangutan", 1.0, -0.8)
 	get_tree().create_timer(0.5).timeout.connect(func(): musica.efecto("orangutan_b", 1.0, 0.8))
 	get_tree().create_timer(1.1).timeout.connect(func(): musica.efecto("chiflido", 0.8, -0.6))
 	_feedback("¡SE VIENE UNA\nESTAMPIDA DE MONOS!", Color(1.0, 0.65, 0.25), 2.0)
+
+
+## Saca los bichos ya creados hasta el agarre `hasta`, y no deja que salgan nuevos.
+func _sacar_bichos_hasta(hasta: int) -> void:
+	sin_bichos_hasta = maxi(sin_bichos_hasta, hasta)
+	for i in range(actual + 1, ramas.size()):
+		var g := agarres_total + (i - actual)
+		var b: Bicho = ramas[i].bicho
+		if b != null and g <= hasta + 1:
+			b.queue_free()
+			ramas[i].bicho = null
+
+
+## Viento Huracanado: 15 ramas, sin bichos, ritmo ×0,85. Las primeras 2 son de
+## gracia; después los controles van al revés.
+func _empezar_viento() -> void:
+	evento = Evento.VIENTO
+	evento_visual = evento
+	evento_fin = agarres_total + VIENTO_RAMAS
+	viento_invierte_desde = agarres_total + VIENTO_GRACIA
+	_sacar_bichos_hasta(evento_fin)
+	viento_rafaga_t = 0.0
+	musica.efecto("rafaga", 0.7, -0.5)
+	_feedback("¡VIENTO!\nen 2 ramas: ¡AL REVÉS!", Color(0.7, 1.0, 0.9), 2.5)
+
+
+func controles_invertidos() -> bool:
+	return evento == Evento.VIENTO and viento_invierte_desde >= 0 and agarres_total >= viento_invierte_desde
+
+
+## Ritmo de Tambores: se avisa 2 ramas antes con un redoble seco y el ícono del tambor.
+func _anunciar_tambores() -> void:
+	tambores_desde = agarres_total
+	for k in 3:
+		get_tree().create_timer(0.07 * k).timeout.connect(func(): musica.efecto("redoble", 0.7, 0.0))
+	get_tree().create_timer(0.3).timeout.connect(func(): musica.efecto("tambor_guia", 0.9, 0.0))
+	_feedback("Se viene...\n¡RITMO DE TAMBORES!", Color(1.0, 0.8, 0.5), 2.0)
 
 
 ## Mezcla la noche normal con el evento: niebla, luz, cielo, lluvia y relámpagos.
@@ -911,7 +984,15 @@ func _actualizar_evento(delta: float) -> void:
 			brillo = lerpf(1.0, 0.15 + 0.4 * p, m)
 	if estampida_desde >= 0 and evento == Evento.NINGUNO:
 		niebla = niebla.lerp(Color(0.6, 0.33, 0.12), 0.35)  # aviso: tinte sutil
-	hojas_viento.emitting = evento == Evento.TORMENTA
+	hojas_viento.emitting = evento == Evento.TORMENTA or evento == Evento.VIENTO
+	hojas_viento.speed_scale = 1.6 if evento == Evento.VIENTO else 1.0
+	viento_lean = move_toward(viento_lean, 0.2 if evento == Evento.VIENTO and estado == Estado.BALANCEO else 0.0, delta * 0.4)
+	if evento == Evento.VIENTO:
+		# Ráfagas de fondo cada ~2 s, detrás de la música.
+		viento_rafaga_t -= delta
+		if viento_rafaga_t <= 0.0:
+			viento_rafaga_t = rng.randf_range(1.6, 2.4)
+			musica.efecto("rafaga", 0.32, rng.randf_range(-0.6, 0.6))
 	rayo_t = maxf(rayo_t - delta, 0.0)
 	RenderingServer.global_shader_parameter_set("fog_color", niebla)
 	RenderingServer.global_shader_parameter_set("light_color", luz)
@@ -1237,8 +1318,8 @@ func _quizas_bicho(rama: Dictionary) -> void:
 	if ramas.size() < BICHOS_DESDE_RAMA or ramas[-1].bicho != null:
 		return
 	var g := agarres_total + (ramas.size() - actual)  # en qué agarre se llega a esta rama
-	if estampida_desde >= 0 and g <= estampida_hasta + 1:
-		return  # en la estampida no hay bichos
+	if g <= sin_bichos_hasta + 1:
+		return  # en la estampida y el viento no hay bichos
 	var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
 	if rng.randf() > lerpf(BICHO_PROB_INICIO, BICHO_PROB_MAX, dif):
 		return
@@ -1537,6 +1618,82 @@ func _etapa_banana() -> int:
 		if racha >= u:
 			e += 1
 	return e
+
+
+## Ritmo de Tambores: hojas que tapan el anillo de la rama (se mueven con el viento
+## y dejan ver solo pedacitos): hay que guiarse por el tambor.
+func _dibujar_hojas_tapan(c: Vector2) -> void:
+	var ms := Time.get_ticks_msec() / 1000.0
+	for k in 11:
+		var a := TAU * k / 11.0 + 0.35 * sin(ms * 1.3 + k)
+		var d := 6.0 + 9.0 * float(k % 3)
+		var p := c + Vector2(cos(a), sin(a)) * d * 0.8
+		var ang := a + 0.6 * sin(ms * 2.0 + k * 1.7)
+		var largo := 26.0 + 5.0 * float(k % 2)
+		var ancho := 10.0
+		var dir := Vector2(cos(ang), sin(ang))
+		var n := Vector2(-dir.y, dir.x)
+		var hoja := PackedVector2Array([
+			p - dir * largo * 0.5, p - dir * largo * 0.15 + n * ancho, p + dir * largo * 0.25 + n * ancho * 0.8,
+			p + dir * largo * 0.5, p + dir * largo * 0.25 - n * ancho * 0.8, p - dir * largo * 0.15 - n * ancho])
+		var verde := Color(0.12, 0.38 + 0.08 * float(k % 3), 0.12)
+		hud.draw_colored_polygon(hoja, verde)
+		hud.draw_line(p - dir * largo * 0.45, p + dir * largo * 0.45, Color(0.25, 0.55, 0.2), 1.0)  # nervio
+
+
+## Cartel grande al centro cuando se invierten los controles.
+func _dibujar_cartel_invertido() -> void:
+	if cartel_invertido_t <= 0.0:
+		return
+	var fuente := ThemeDB.fallback_font
+	var a := clampf(cartel_invertido_t / 0.4, 0.0, 1.0)
+	var late := 1.0 + 0.08 * sin(Time.get_ticks_msec() / 70.0)
+	var caja := Rect2(Vector2(60, 150), Vector2(200, 50))  # abajo: no tapa los anillos
+	hud.draw_rect(caja.grow(2.0), Color(0.0, 0.0, 0.0, 0.75 * a))
+	hud.draw_rect(caja, Color(0.05, 0.25, 0.22, 0.85 * a))
+	hud.draw_rect(caja, Color(0.7, 1.0, 0.9, a), false, 2.0)
+	var tam := int(16 * late)
+	for fila in [["¡CONTROLES", 170.0], ["INVERTIDOS!", 190.0]]:
+		var txt: String = fila[0]
+		var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
+		var pos := Vector2(160.0 - w * 0.5, fila[1])
+		hud.draw_string_outline(fuente, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 4, Color(0, 0, 0, a))
+		hud.draw_string(fuente, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(0.75, 1.0, 0.9, a))
+
+
+## Íconos de evento abajo al centro: flechas cruzadas (viento, controles al revés)
+## y tambor (Ritmo de Tambores, también durante el aviso).
+func _dibujar_iconos_evento() -> void:
+	var c := Vector2(160.0, 222.0)
+	var late := 0.55 + 0.45 * sin(Time.get_ticks_msec() / 160.0)
+	if evento == Evento.VIENTO:
+		var col := Color(0.7, 1.0, 0.9, late) if controles_invertidos() else Color(0.7, 1.0, 0.9, 0.45)
+		hud.draw_rect(Rect2(c - Vector2(16, 10), Vector2(32, 20)), Color(0.02, 0.05, 0.05, 0.7))
+		for k in [-1.0, 1.0]:
+			var a := c + Vector2(-10, -5.0 * k)
+			var bb := c + Vector2(10, 5.0 * k)
+			hud.draw_line(a, bb, col, 2.0)
+			# Puntas en los dos extremos (↔ cruzadas).
+			var d := (bb - a).normalized()
+			var n := Vector2(-d.y, d.x)
+			hud.draw_colored_polygon(PackedVector2Array([bb + d * 2.0, bb - d * 4.0 + n * 3.0, bb - d * 4.0 - n * 3.0]), col)
+			hud.draw_colored_polygon(PackedVector2Array([a - d * 2.0, a + d * 4.0 + n * 3.0, a + d * 4.0 - n * 3.0]), col)
+	elif evento == Evento.TAMBORES or tambores_desde >= 0:
+		var golpe := exp(-fposmod(pulso, 1.0) * 6.0) if estado == Estado.BALANCEO else 0.0
+		var s := 1.0 + 0.25 * golpe
+		hud.draw_rect(Rect2(c - Vector2(16, 12), Vector2(32, 24)), Color(0.05, 0.02, 0.0, 0.7))
+		var cuerpo := Rect2(c + Vector2(-9, -3) * s, Vector2(18, 11) * s)
+		hud.draw_rect(cuerpo, Color(0.75, 0.3, 0.15))
+		for k in 4:
+			var x := cuerpo.position.x + cuerpo.size.x * (k + 0.5) / 4.0
+			hud.draw_line(Vector2(x, cuerpo.position.y), Vector2(x + 3, cuerpo.end.y), Color(1.0, 0.85, 0.5), 1.0)
+		# Parche de arriba (elipse aplastada).
+		var parche := PackedVector2Array()
+		for k in 12:
+			var a := TAU * k / 12.0
+			parche.append(c + Vector2(cos(a) * 9.0, -3.0 + sin(a) * 3.0) * s)
+		hud.draw_colored_polygon(parche, Color(0.95, 0.9, 0.75))
+		hud.draw_line(c + Vector2(4, -12) * s, c + Vector2(1, -4) * s, Color(0.6, 0.4, 0.2), 2.0)  # baqueta
 
 
 ## La racha es una banana pixelada que evoluciona:
@@ -1886,6 +2043,7 @@ func _actualizar_hud(delta: float) -> void:
 	lbl_racha.text = ""  # la racha ahora es la banana (_dibujar_banana)
 	feedback_t = maxf(feedback_t - delta, 0.0)
 	cartel_t = maxf(cartel_t - delta, 0.0)
+	cartel_invertido_t = maxf(cartel_invertido_t - delta, 0.0)
 	lbl_feedback.modulate.a = clampf(feedback_t / 0.3, 0.0, 1.0)
 	hud.queue_redraw()
 
@@ -1934,21 +2092,30 @@ func _dibujar_hud() -> void:
 		_dibujar_brillito()
 	_dibujar_anillos_bichos()
 	_dibujar_banana()
+	_dibujar_iconos_evento()
+	_dibujar_cartel_invertido()
 	var prox: Dictionary = ramas[actual + 1]
 	if cam.is_position_behind(prox.pos):
 		return
 	var centro := cam.unproject_position(prox.pos)
-	var color := Color(0.45, 0.8, 1.0) if prox.lado < 0 else Color(1.0, 0.6, 0.2)
+	# Color y flecha según la TECLA que hay que apretar: con el viento al revés, la
+	# rama izquierda se ve naranja con flecha → (y la derecha celeste con ←).
+	var tecla: int = -prox.lado if controles_invertidos() else prox.lado
+	var color := Color(0.45, 0.8, 1.0) if tecla < 0 else Color(1.0, 0.6, 0.2)
 	var r := clampf(t / duracion, 0.0, 1.0)
 	var radio_objetivo := 5.0
 	hud.draw_arc(centro, radio_objetivo, 0.0, TAU, 16, Color.WHITE, 1.0)
 	hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r), 0.0, TAU, 20, color, 2.0)
-	# Ícono de la tecla al costado, del lado de afuera.
+	# Ícono de la tecla al costado de la rama, apuntando hacia la tecla.
 	var ic := centro + Vector2(14.0 * prox.lado, -12.0)
 	var s := 4.0
 	var tri := PackedVector2Array([
-		ic + Vector2(s * prox.lado, 0), ic + Vector2(-s * prox.lado, -s), ic + Vector2(-s * prox.lado, s)])
+		ic + Vector2(s * tecla, 0), ic + Vector2(-s * tecla, -s), ic + Vector2(-s * tecla, s)])
 	hud.draw_colored_polygon(tri, color)
+	if tecla != prox.lado:
+		hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r) + 3.0, 0.0, TAU, 20, Color(color, 0.5), 1.0)
+	if evento == Evento.TAMBORES:
+		_dibujar_hojas_tapan(centro)
 
 
 # ---------------------------------------------------------------- Prueba automática
