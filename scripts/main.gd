@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.6"
+const VERSION := "1.6.1"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -52,6 +52,9 @@ const COCO_DESDE := 40.0
 # muerde en el tiempo siguiente.
 const COCO_AVISO_TIEMPOS := 4
 const COCO_SALIDA := 1.0  # en agarres: cuánto antes del cachetazo salta del agua
+# El círculo verde del cocodrilo aparece después del gruñido y del cartel: siempre la misma
+# cantidad de ramas antes del cachetazo, vaya rápido o lento (cae justo en un agarre).
+const COCO_ANILLO_RAMAS := 1.5
 const TRAMPA_PROB := 0.25  # chance de que el bicho sea un panal de abejas (no cachetear)
 const BICHO_SALIDA := 0.75  # en balanceos: cuánto antes del cachetazo asoma el bicho
 const PERDIDOS_PARA_CASTIGO := 3
@@ -1952,6 +1955,15 @@ func _dibujar_anillos_bichos() -> void:
 		var b: Bicho = ramas[i].bicho
 		if b == null or not (b.fase == Bicho.Fase.AFUERA or b.fase == Bicho.Fase.AVISO):
 			continue
+		if b == coco_cartel:
+			# Fijo abajo, del lado del charco: no tapa los anillos de las ramas.
+			_dibujar_cartel_coco(fuente, Vector2(160.0 + 105.0 * b.lado, 178.0))
+		# El círculo del cocodrilo espera: primero solo el gruñido, el cartel y los ojos.
+		var aviso_anillo := b.aviso_total
+		if b.es_coco():
+			aviso_anillo = COCO_ANILLO_RAMAS * 60.0 / bpm
+			if _restante(b) > aviso_anillo:
+				continue
 		var pos := b.punto_golpe()
 		if cam.is_position_behind(pos):
 			continue
@@ -1967,7 +1979,7 @@ func _dibujar_anillos_bichos() -> void:
 			var lado_f := Vector2(-dir.y, dir.x) * 7.0
 			hud.draw_colored_polygon(PackedVector2Array([punta, punta - dir * 11.0 + lado_f, punta - dir * 11.0 - lado_f]), rojo)
 		# El anillo arranca con el aviso de hojas y se cierra en el momento del cachetazo.
-		var r := clampf(1.0 - _restante(b) / b.aviso_total, 0.0, 1.0)
+		var r := clampf(1.0 - _restante(b) / aviso_anillo, 0.0, 1.0)
 		var radio := lerpf(34.0, 5.0, r)
 		hud.draw_arc(centro, 5.0, 0.0, TAU, 16, Color.WHITE, 1.0)
 		if b.es_trampa():
@@ -1985,9 +1997,6 @@ func _dibujar_anillos_bichos() -> void:
 			var titila := 0.25 + 0.75 * _golpe_de_tiempo()  # destella con cada tiempo de la música
 			hud.draw_arc(centro, radio + 2.5, 0.0, TAU, 20, Color(COCO_ROJO, titila), 2.0)
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, COCO_VERDE, 3.0)
-			if b == coco_cartel:
-				# Fijo abajo, del lado del charco: no tapa los anillos de las ramas.
-				_dibujar_cartel_coco(fuente, Vector2(160.0 + 105.0 * b.lado, 178.0))
 		else:
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo, 2.0)
 		var letra := "A" if b.lado < 0 else "D"

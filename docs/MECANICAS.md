@@ -403,6 +403,10 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   A doble tiempo son 2 agarres (1,5 s a 80 BPM, como antes); a tiempo normal son 4 agarres
   (2,4 s a 100 BPM, 1,5 s a 160). Reemplaza el aviso por segundos (1,5 s a 1,0 s según el BPM).
 - **Salto del agua:** un agarre antes del cachetazo (cae en un tiempo; a doble tiempo, en el clap anterior).
+- **Círculo verde (v1.6.1):** ya no aparece con el gruñido. Aparece siempre 1,5 ramas antes del
+  cachetazo, en un agarre (`COCO_ANILLO_RAMAS`), vaya rápido o lento. Antes, a tiempo normal
+  (desde ~225 m) salía 4 ramas antes y tapaba mucho. El gruñido, el cartel ¡COCO! y los ojos en
+  el agua siguen avisando antes.
 - **¡ÑAM!:** si no lo cacheteás, muerde en el tiempo siguiente de la música.
 - **Cartel ¡COCO!, borde rojo del anillo y brillo rojo:** destellan con cada tiempo de la
   música, y el texto cambia de verde a rojo en cada tiempo.
