@@ -8,7 +8,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Subila (por ejemplo a "1.1") cada vez que se publique algo nuevo.
-const VERSION := "1.0"
+const VERSION := "1.1"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -477,6 +477,7 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	# balanceo arranca un poquito "atrasado", y si agarró tarde, adelantado.
 	t -= duracion
 	p0 = 0.0
+	bpm_mult = _mult_en_agarre(agarres_total)
 	bpm = _bpm_para(distancia, bpm_mult)
 	duracion = 60.0 / bpm
 	_generar_adelante()
@@ -522,8 +523,6 @@ func _process(delta: float) -> void:
 				_trans_mano_l *= dec
 				_trans_mano_r *= dec
 				agarre_t += delta
-				var mult_obj := ESTAMPIDA_BPM if evento == Evento.ESTAMPIDA else (VIENTO_BPM if evento == Evento.VIENTO else 1.0)
-				bpm_mult = move_toward(bpm_mult, mult_obj, (ESTAMPIDA_BPM - 1.0) * delta / 0.6)
 				if casi_t >= 0.0:
 					casi_t += delta
 				_posar_balanceo()
@@ -1424,6 +1423,18 @@ func _bpm_para(dist: float, mult: float) -> float:
 	return b
 
 
+## Multiplicador de ritmo desde el agarre número `c` (contando agarres_total): la
+## estampida acelera y el viento frena. Cambia justo en el agarre (antes subía o bajaba
+## de a poco durante un balanceo, y los bichos ya planeados quedaban fuera del clap
+## cuando la música volvía a doble tiempo al terminar la estampida).
+func _mult_en_agarre(c: int) -> float:
+	if estampida_desde >= 0 and c >= estampida_desde + ESTAMPIDA_AVISO and c < estampida_hasta:
+		return ESTAMPIDA_BPM
+	if evento == Evento.VIENTO and c < evento_fin:
+		return VIENTO_BPM
+	return 1.0
+
+
 ## Pulso del juego ahora mismo (los enteros son los agarres).
 func _pulso_juego() -> float:
 	return compas + t * bpm / 60.0
@@ -1452,7 +1463,7 @@ func _tiempos_musica(hasta: float) -> Array:
 		tm += f
 		m += 1
 		var dist: float = z_inicio - (ramas[m - 1].pos.z + ramas[m].pos.z) * 0.5
-		var nf := Musica.factor_de(_bpm_para(maxf(dist, distancia), bpm_mult))
+		var nf := Musica.factor_de(_bpm_para(maxf(dist, distancia), _mult_en_agarre(agarres_total + m - actual)))
 		if nf == 2 and f == 1 and posmod(tm, 2) == 1:
 			tm += 1  # al volver a doble tiempo la música saltea un tiempo
 		f = nf

@@ -408,3 +408,13 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   música, y el texto cambia de verde a rojo en cada tiempo.
 - Los bichos se deciden 5 agarres antes (antes 4), para que alcance el aviso largo del cocodrilo.
 - `--autoplay --ritmo` imprime también el gruñido (GRRR) y el ¡ÑAM! de cada cocodrilo.
+
+## Fix: cachetazos al terminar la estampida (21/12)
+
+- Al terminar la estampida el ritmo baja (×1,3 → normal) y, si queda por debajo de 95 BPM,
+  la música vuelve a doble tiempo. Antes el ritmo bajaba de a poco durante un balanceo, y los
+  bichos y cocodrilos que ya estaban avisando quedaban cayendo en el agarre en vez del clap:
+  al ir a tiempo con la música no se les podía pegar.
+- Ahora el cambio de ritmo de la estampida (y del viento) se hace justo en el agarre, y los
+  bichos se planean sabiendo en qué agarre cambia. Prueba: 6 partidas con estampida,
+  0 cachetazos fuera del clap (antes 4).
