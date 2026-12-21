@@ -19,6 +19,8 @@ const ASOMA := 0.3  # durante el aviso se le ve la cabeza arriba del tocón
 var tipo := Tipo.CALAO
 var lado := 1  # -1 izquierda, 1 derecha
 var fase := Fase.ESCONDIDO
+var pulso_golpe := 0.0  # pulso del juego en que se lo cachetea (main.gd)
+var destiempo := false  # sale en el tiempo 3 del compás, fuera del clap
 
 var modelo: Node3D
 var tocon_hojas: Node3D

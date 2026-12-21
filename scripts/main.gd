@@ -31,8 +31,14 @@ const MISMO_LADO_PROB_MAX := 0.45
 const MISMO_LADO_MAX := 3  # máximo de ramas seguidas del mismo lado
 # Bichos y cachetazos (etapa 2)
 const BICHOS_DESDE_RAMA := 8  # las primeras ramas no tienen bichos
-const BICHO_PROB_INICIO := 0.3  # chance de bicho en cada rama
+const BICHO_PROB_INICIO := 0.3  # chance de bicho en cada clap a doble tiempo (uno por agarre)
 const BICHO_PROB_MAX := 0.55
+# Los cachetazos van al compás de la música: caen con el clap (tiempos 2 y 4).
+# A doble tiempo el clap cae en el medio entre dos agarres; después, junto con un agarre.
+const BICHO_SEPARACION := 1.5  # pulsos mínimos entre dos cachetazos ("pac, plac, pac")
+const BICHO_PLAN_ADELANTE := 4.0  # pulsos: con cuánta anticipación se decide cada bicho (escondido)
+const DESTIEMPO_MIN := 10  # cada 10 a 15 bichos, uno sale en el tiempo 3 (fuera del clap)
+const DESTIEMPO_MAX := 15
 const COCO_PROB := 0.35  # chance de cocodrilo (desde COCO_DESDE metros)
 const COCO_DESDE := 40.0
 const TRAMPA_PROB := 0.25  # chance de que el bicho sea un panal de abejas (no cachetear)
@@ -138,6 +144,11 @@ var sacudida := 0.0
 # Estampida de monos
 var estampida_desde := -1  # agarre en que arranca (incluye el aviso)
 var sin_bichos_hasta := -1  # hasta qué agarre no salen bichos (estampida, viento)
+var pulso_arranque := 0.0  # pulso del juego en que arrancó la partida
+var planeado_hasta := 0.0  # hasta qué pulso ya se decidió si hay bicho
+var ultimo_golpe := -100.0  # pulso del último cachetazo planeado
+var bichos_para_destiempo := 0  # cuántos bichos al clap faltan antes del de destiempo
+var log_ritmo := false  # --ritmo: imprime en qué tiempo del compás cae cada cachetazo
 var viento_invierte_desde := -1  # agarre desde el que los controles van al revés
 var viento_lean := 0.0  # inclinación de Momo por el viento
 var viento_rafaga_t := 0.0
@@ -198,6 +209,7 @@ var lbl_record_panel: Label
 func _ready() -> void:
 	rng.randomize()
 	autoplay = "--autoplay" in OS.get_cmdline_user_args()
+	log_ritmo = "--ritmo" in OS.get_cmdline_user_args()
 	_registrar_controles()
 	_cargar_record()
 	_cargar_esmeraldas()
@@ -347,6 +359,12 @@ func _arrancar() -> void:
 	duracion = 2.0 * 60.0 / bpm
 	compas = ceilf(pulso)  # el primer agarre cae 2 pulsos después, en tiempo
 	t = 0.0
+	musica.fijar_factor(bpm, compas)
+	pulso_arranque = compas
+	planeado_hasta = compas
+	ultimo_golpe = -100.0
+	bichos_para_destiempo = rng.randi_range(DESTIEMPO_MIN, DESTIEMPO_MAX) - 1
+	_planear_bichos()
 
 
 func _intentar_agarre(lado: int) -> void:
@@ -449,14 +467,14 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	# balanceo arranca un poquito "atrasado", y si agarró tarde, adelantado.
 	t -= duracion
 	p0 = 0.0
-	bpm = lerpf(BPM_INICIO, BPM_MAX, clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0))
-	if bpm_mult > 1.0:
-		bpm = minf(bpm * bpm_mult, maxf(ESTAMPIDA_BPM_MAX, bpm))
-	elif bpm_mult < 1.0:
-		bpm *= bpm_mult  # viento: un poco más lento
+	bpm = _bpm_para(distancia, bpm_mult)
 	duracion = 60.0 / bpm
 	_generar_adelante()
 	_borrar_atras()
+	# La música cambia de doble tiempo a normal (o al revés) justo en este agarre.
+	musica.fijar_factor(bpm, compas)
+	_revisar_bichos_planeados()
+	_planear_bichos()
 	# Pose nueva sin transición, y guardamos cuánto difiere de la vieja.
 	_trans_pos = Vector3.ZERO
 	_trans_rot = Vector3.ZERO
@@ -739,9 +757,10 @@ func _terminar() -> void:
 
 
 ## Para los avisos de sonido: qué rama se agarra en el pulso `p` del juego y si
-## hay un bicho para cachetear en p + 0.5. Los pulsos los cuenta _actualizar_musica.
+## hay un bicho para cachetear en p + 0.5 (bicho/trampa) o justo en p, junto con el
+## agarre (bicho_agarre/trampa_agarre). Los pulsos los cuenta _actualizar_musica.
 func _avisos_en_pulso(p: int) -> Dictionary:
-	var res := {"rama": 0, "bicho": 0, "trampa": 0}
+	var res := {"rama": 0, "bicho": 0, "trampa": 0, "bicho_agarre": 0, "trampa_agarre": 0}
 	if estado != Estado.BALANCEO:
 		return res
 	# La rama actual + 1 se agarra al final de este balanceo; las siguientes, de a un pulso.
@@ -749,13 +768,17 @@ func _avisos_en_pulso(p: int) -> Dictionary:
 	var i := actual + 1 + (p - fin)
 	if i > actual and i < ramas.size():
 		res.rama = ramas[i].lado
-	# El bicho de la rama i se cachetea en la mitad de su balanceo (agarre de i + 0.5).
-	var ib := actual + (p - fin) + 1
-	if ib >= actual and ib < ramas.size() and ramas[ib].bicho != null and not ramas[ib].bicho.resuelto():
-		if ramas[ib].bicho.es_trampa():
-			res.trampa = ramas[ib].bicho.lado
-		else:
-			res.bicho = ramas[ib].bicho.lado
+	for j in range(maxi(actual - 1, 0), ramas.size()):
+		var b: Bicho = ramas[j].bicho
+		if b == null or b.resuelto():
+			continue
+		var clave := ""
+		if is_equal_approx(b.pulso_golpe, p + 0.5):
+			clave = "trampa" if b.es_trampa() else "bicho"
+		elif is_equal_approx(b.pulso_golpe, float(p)):
+			clave = "trampa_agarre" if b.es_trampa() else "bicho_agarre"
+		if clave != "":
+			res[clave] = b.lado
 	return res
 
 
@@ -928,6 +951,8 @@ func _sacar_bichos_hasta(hasta: int) -> void:
 		var g := agarres_total + (i - actual)
 		var b: Bicho = ramas[i].bicho
 		if b != null and g <= hasta + 1:
+			if b.destiempo:
+				bichos_para_destiempo = 0  # el de destiempo sale después
 			b.queue_free()
 			ramas[i].bicho = null
 
@@ -1276,7 +1301,6 @@ func _agregar_rama(z: float) -> void:
 	luciernagas.append_array(nuevas)
 
 	var rama := {"pos": pos, "lado": lado, "nodo": nodo, "bicho": null}
-	_quizas_bicho(rama)
 	ramas.append(rama)
 
 
@@ -1340,43 +1364,156 @@ func multiplicador() -> int:
 	return 1 + combo / 2
 
 
-## Decide si la rama nueva trae un bicho abajo y lo crea en su tocón.
-## Nunca dos ramas seguidas con bicho: así queda "pac, plac, pac".
-func _quizas_bicho(rama: Dictionary) -> void:
-	if ramas.size() < BICHOS_DESDE_RAMA or ramas[-1].bicho != null:
+## BPM del juego a una distancia dada (con el multiplicador de la estampida o el viento).
+func _bpm_para(dist: float, mult: float) -> float:
+	var b := lerpf(BPM_INICIO, BPM_MAX, clampf(dist / METROS_PARA_BPM_MAX, 0.0, 1.0))
+	if mult > 1.0:
+		b = minf(b * mult, maxf(ESTAMPIDA_BPM_MAX, b))
+	elif mult < 1.0:
+		b *= mult  # viento: un poco más lento
+	return b
+
+
+## Pulso del juego ahora mismo (los enteros son los agarres).
+func _pulso_juego() -> float:
+	return compas + t * bpm / 60.0
+
+
+## Pulso en que se agarra (o se agarró) la rama i.
+func _pulso_agarre(i: int) -> float:
+	return compas + roundf(duracion * bpm / 60.0) - 1.0 + (i - actual)
+
+
+## Tiempos de la música (negras) desde el agarre de la rama actual hasta el pulso
+## `hasta`: [[pulso, tiempo, factor], ...]. posmod(tiempo, 4): 0 = tiempo 1 del compás,
+## 1 = tiempo 2 (clap), 2 = tiempo 3, 3 = tiempo 4 (clap). A doble tiempo entran dos
+## tiempos por agarre; para los balanceos que todavía no empezaron se adivina el BPM
+## por la distancia de la rama (igual que hace musica.fijar_factor en cada agarre).
+func _tiempos_musica(hasta: float) -> Array:
+	var res := []
+	var g := _pulso_agarre(actual)
+	var tm := roundi(musica.tiempo_en(g))
+	var f := musica.factor()
+	var m := actual
+	while g < hasta and m + 1 < ramas.size():
+		for k in f:
+			res.append([g + float(k) / f, tm + k, f])
+		g += 1.0
+		tm += f
+		m += 1
+		var dist: float = z_inicio - (ramas[m - 1].pos.z + ramas[m].pos.z) * 0.5
+		var nf := Musica.factor_de(_bpm_para(maxf(dist, distancia), bpm_mult))
+		if nf == 2 and f == 1 and posmod(tm, 2) == 1:
+			tm += 1  # al volver a doble tiempo la música saltea un tiempo
+		f = nf
+	return res
+
+
+## Decide, unos pulsos antes (con el bicho todavía escondido), en qué claps de la
+## música va a haber un bicho para cachetear. Cada 10 a 15 bichos, uno sale en el
+## tiempo 3 del compás, fuera del clap.
+func _planear_bichos() -> void:
+	var hasta := _pulso_agarre(actual) + BICHO_PLAN_ADELANTE
+	for tm in _tiempos_musica(hasta + 0.01):
+		var p: float = tm[0]
+		if p <= planeado_hasta + 0.01 or p > hasta + 0.01:
+			continue
+		_quizas_bicho(p, tm[1], tm[2])
+	planeado_hasta = maxf(planeado_hasta, hasta)
+
+
+## ¿Va un bicho para cachetear en el pulso `p` (tiempo `tiempo` de la música)?
+## Nunca dos cachetazos muy seguidos: así queda "pac, plac, pac".
+func _quizas_bicho(p: float, tiempo: int, factor: int) -> void:
+	if p < pulso_arranque + BICHOS_DESDE_RAMA or p - ultimo_golpe < BICHO_SEPARACION:
 		return
-	var g := agarres_total + (ramas.size() - actual)  # en qué agarre se llega a esta rama
-	if g <= sin_bichos_hasta + 1:
+	var base := _pulso_agarre(actual)
+	var j := actual + int(floorf(p - base + 0.001))  # rama de la que cuelga Momo en ese momento
+	if j < 1 or j + 1 >= ramas.size():
+		return
+	if agarres_total + (j - actual) <= sin_bichos_hasta + 1:
 		return  # en la estampida y el viento no hay bichos
-	var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
-	if rng.randf() > lerpf(BICHO_PROB_INICIO, BICHO_PROB_MAX, dif):
-		return
+	var en_compas := posmod(tiempo, 4)
+	var destiempo := bichos_para_destiempo <= 0
+	if destiempo:
+		if en_compas != 2:
+			return  # el de destiempo espera al próximo tiempo 3
+	else:
+		if en_compas != 1 and en_compas != 3:
+			return  # solo en el clap
+		var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
+		var prob := lerpf(BICHO_PROB_INICIO, BICHO_PROB_MAX, dif)
+		if factor == 1:
+			prob = 2.0 * prob / (1.0 + prob)  # hay la mitad de claps: misma cantidad de bichos
+		if rng.randf() > prob:
+			return
 	var b := Bicho.new()
 	var lado := -1 if rng.randf() < 0.5 else 1
 	var tipo := Bicho.Tipo.CALAO if rng.randf() < 0.5 else Bicho.Tipo.LORIS
-	if rng.randf() < TRAMPA_PROB:
+	if destiempo:
+		pass  # el de destiempo es siempre un bicho para cachetear (ni panal ni cocodrilo)
+	elif rng.randf() < TRAMPA_PROB:
 		tipo = Bicho.Tipo.ABEJAS
 	elif distancia >= COCO_DESDE and rng.randf() < COCO_PROB:
 		tipo = Bicho.Tipo.COCODRILO
 	# Un solo anillo por lado: si este lado está ocupado probamos el otro, y si no, nada.
-	var k := ramas.size() - 1
 	var aviso_nuevo := maxf(_aviso_coco(), _tiempo_aviso()) if tipo == Bicho.Tipo.COCODRILO else _tiempo_aviso()
-	if not _lado_libre(k, lado, aviso_nuevo):
+	if not _lado_libre(p, lado, aviso_nuevo):
 		lado = -lado
-		if not _lado_libre(k, lado, aviso_nuevo):
+		if not _lado_libre(p, lado, aviso_nuevo):
 			b.free()
 			return
 	b.armar(tipo, lado)
+	b.pulso_golpe = p
+	b.destiempo = destiempo
+	var rama: Dictionary = ramas[j]
 	rama.nodo.add_child(b)
+	# Sale un poco adelante de donde va a estar el cuerpo de Momo en el cachetazo.
+	var f := p - (base + (j - actual))
+	var m0: float = (ramas[j - 1].pos.z + rama.pos.z) * 0.5
+	var m1: float = (rama.pos.z + ramas[j + 1].pos.z) * 0.5
+	var z := lerpf(m0, m1, f) - 0.7
 	var x := lado * 1.6
-	b.position = Vector3(x, Selva.altura(x, rama.pos.z - 0.7) - 0.1, -0.7)
+	b.position = Vector3(x, Selva.altura(x, z) - 0.1, z - rama.pos.z)
 	rama.bicho = b
+	ultimo_golpe = p
+	if destiempo:
+		bichos_para_destiempo = rng.randi_range(DESTIEMPO_MIN, DESTIEMPO_MAX) - 1
+	else:
+		bichos_para_destiempo -= 1
+	if log_ritmo:
+		print("bicho planeado: pulso %.1f  tiempo %d del compás%s  (%s)" % [p, en_compas + 1, "  DESTIEMPO" if destiempo else "", "doble tiempo" if factor == 2 else "tiempo normal"])
 
 
-## Tiempo que falta para el cachetazo del bicho de la rama i: es en el punto
-## más bajo del balanceo de esa rama (entre dos agarres).
-func _restante_bicho(i: int) -> float:
-	return (i - actual) * duracion + 0.5 * duracion - t
+## Si el ritmo cambió distinto de lo que se adivinó (el BPM cruzó los 95 antes o
+## después, o arrancó una estampida), un bicho todavía escondido podría quedar
+## fuera del clap: se saca (nadie lo vio todavía).
+func _revisar_bichos_planeados() -> void:
+	var hasta := _pulso_agarre(actual) + BICHO_PLAN_ADELANTE + 1.0
+	var tiempos := {}
+	for tm in _tiempos_musica(hasta):
+		tiempos[snappedf(tm[0], 0.5)] = tm[1]
+	for i in range(actual, ramas.size()):
+		var b: Bicho = ramas[i].bicho
+		if b == null or b.fase != Bicho.Fase.ESCONDIDO:
+			continue
+		var clave := snappedf(b.pulso_golpe, 0.5)
+		var bien := false
+		if tiempos.has(clave):
+			var en_compas := posmod(int(tiempos[clave]), 4)
+			bien = en_compas == 2 if b.destiempo else (en_compas == 1 or en_compas == 3)
+		elif b.pulso_golpe > hasta:
+			bien = true  # todavía no se puede saber
+		if not bien:
+			if b.destiempo:
+				bichos_para_destiempo = 0  # que salga en el próximo tiempo 3
+			b.queue_free()
+			ramas[i].bicho = null
+
+
+## Tiempo (segundos) que falta para el cachetazo del bicho `b`.
+func _restante(b: Bicho) -> float:
+	return (b.pulso_golpe - _pulso_juego()) * 60.0 / bpm
 
 
 ## Aviso de hojitas: más corto cuanto más lejos llegaste (MECANICAS.md).
@@ -1396,16 +1533,16 @@ func _aviso_coco() -> float:
 	return clampf(1.5 - (bpm - 80.0) * 0.00625, 1.0, 1.5)
 
 
-## Un solo anillo por lado: el bicho de la rama `k` del lado `lado` no puede empezar
-## a avisar mientras el anillo de un bicho anterior de ese lado siga abierto.
-func _lado_libre(k: int, lado: int, aviso_nuevo: float) -> bool:
+## Un solo anillo por lado: el bicho que se cachetea en el pulso `p` del lado `lado`
+## no puede empezar a avisar mientras el anillo de un bicho anterior de ese lado siga abierto.
+func _lado_libre(p: float, lado: int, aviso_nuevo: float) -> bool:
 	var dur := duracion * 0.9  # margen por si el ritmo se acelera
-	for j in range(maxi(actual, 0), k):
+	for j in range(maxi(actual - 1, 0), ramas.size()):
 		var b: Bicho = ramas[j].bicho
-		if b == null or b.lado != lado or b.resuelto():
+		if b == null or b.lado != lado or b.resuelto() or b.pulso_golpe >= p:
 			continue
-		# Anillo nuevo arranca en (k+0,5)·dur − aviso; el viejo termina en (j+0,5)·dur + ventana.
-		if (k - j) * dur - aviso_nuevo < ventana_bien() + 0.15:
+		# Anillo nuevo arranca en p·dur − aviso; el viejo termina en su pulso·dur + ventana.
+		if (p - b.pulso_golpe) * dur - aviso_nuevo < ventana_bien() + 0.15:
 			return false
 	return true
 
@@ -1416,7 +1553,7 @@ func _actualizar_bichos() -> void:
 		var b: Bicho = ramas[i].bicho
 		if b == null or b.resuelto():
 			continue
-		var r := _restante_bicho(i)
+		var r := _restante(b)
 		# El cocodrilo avisa mucho antes: se ve poco (está abajo en el agua) y si no lo
 		# cacheteás te come.
 		var aviso_b := maxf(_aviso_coco(), aviso) if b.es_coco() else aviso
@@ -1442,11 +1579,11 @@ func _actualizar_bichos() -> void:
 func _bicho_mas_cercano() -> Dictionary:
 	var mejor_b: Bicho = null
 	var mejor_r := INF
-	for i in range(maxi(actual - 1, 0), mini(actual + 2, ramas.size())):
+	for i in range(maxi(actual - 1, 0), mini(actual + 3, ramas.size())):
 		var b: Bicho = ramas[i].bicho
 		if b == null or b.resuelto():
 			continue
-		var r := _restante_bicho(i)
+		var r := _restante(b)
 		if absf(r) < absf(mejor_r):
 			mejor_b = b
 			mejor_r = r
@@ -1479,6 +1616,9 @@ func _cachetazo(lado: int) -> void:
 		get_tree().create_timer(0.05).timeout.connect(func(): sfx.play("plop", pow(2.0, (nota_plop - 69) / 12.0), -5.0))
 		get_tree().create_timer(0.14).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10), -6.0))
 		var perfecto := absf(c.restante) <= ventana_perfecto()
+		if log_ritmo:
+			var tm := musica.tiempo_en(_pulso_juego())
+			print("PLAC: pulso %.2f (planeado %.1f)  música en el tiempo %.2f del compás  %s" % [_pulso_juego(), b.pulso_golpe, fposmod(tm, 4.0) + 1.0, "doble tiempo" if musica.factor() == 2 else "tiempo normal"])
 		_texto("¡PLAC!" if not perfecto else "¡PLAC! ★", b.punto_golpe() + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.3))
 		# Esmeraldas (la moneda de la tienda): solo se ganan cacheteando bichos.
 		var gana := ESMERALDAS_COCO if b.es_coco() else (ESMERALDAS_PERFECTO if perfecto else ESMERALDAS_BICHO)
@@ -1570,7 +1710,7 @@ func _dibujar_anillos_bichos() -> void:
 	for i in ramas.size():
 		var bc: Bicho = ramas[i].bicho
 		if bc != null and bc.es_coco() and (bc.fase == Bicho.Fase.AFUERA or bc.fase == Bicho.Fase.AVISO):
-			var rr := _restante_bicho(i)
+			var rr := _restante(bc)
 			if rr < coco_r:
 				coco_r = rr
 				coco_cartel = bc
@@ -1595,7 +1735,7 @@ func _dibujar_anillos_bichos() -> void:
 			var lado_f := Vector2(-dir.y, dir.x) * 7.0
 			hud.draw_colored_polygon(PackedVector2Array([punta, punta - dir * 11.0 + lado_f, punta - dir * 11.0 - lado_f]), rojo)
 		# El anillo arranca con el aviso de hojas y se cierra en el momento del cachetazo.
-		var r := clampf(1.0 - _restante_bicho(i) / b.aviso_total, 0.0, 1.0)
+		var r := clampf(1.0 - _restante(b) / b.aviso_total, 0.0, 1.0)
 		var radio := lerpf(34.0, 5.0, r)
 		hud.draw_arc(centro, 5.0, 0.0, TAU, 16, Color.WHITE, 1.0)
 		if b.es_trampa():

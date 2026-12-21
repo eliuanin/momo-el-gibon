@@ -60,7 +60,7 @@ Vale para **los agarres y para los cachetazos**. La idea es que tocar justito d�
 - **Los animales nunca están en las ramas donde se salta. Siempre están abajo:** en arbustos, tocones, troncos con musgo o el piso del sotobosque.
 - **Aparecen saltando o asomándose hacia arriba justo en el punto más bajo del balanceo,** que es cuando Momo pasa más cerca de ellos.
 - Sobre el animal aparece un **anillo rojo** (a rayas amarillas y negras si es trampa) que se cierra. Se toca **A** si el bicho sale a la izquierda o **D** si sale a la derecha: ¡PLAC! Momo baja el brazo larguísimo, lo cachetea, se ríe y sigue el balanceo sin perder el ritmo.
-- El cachetazo cae siempre **entre dos agarres**: agarre, cachetazo abajo, agarre. Así queda un "pac, plac, pac".
+- El cachetazo cae **con el clap de la música** (tiempos 2 y 4 del compás). Al principio, con la música a doble tiempo, eso es **entre dos agarres**: agarre, cachetazo abajo, agarre ("pac, plac, pac"). Cuando el juego acelera y la música deja de ir doble, el cachetazo cae **junto con el agarre 2 o 4** del compás (flecha y A/D a la vez). Cada 10 a 15 bichos, uno sale de **destiempo**, en el tiempo 3. Ver "Bichos al compás (21/12)".
 - Si no tocás el anillo de un animal, cuenta como animal perdido para el combo (ver sección 4).
 
 ### Aviso de hojitas (antes de que salga un bicho)
@@ -98,8 +98,8 @@ Referencia visual: `momo_aviso_hojas.png`.
 - **Premio por combo lleno (por ejemplo, 10 seguidos):** aparece una **liana dorada** más adelante. Si la agarrás, te lanza muy lejos de un tirón, con estela dorada y cámara lenta al soltar. Después el combo se reinicia.
 
 ### Lo que ya está en el juego (etapa 2, 18/12)
-- Bichos: cálao y loris, en troncos rotos altos a los costados del río. Desde la rama 8, con chance de 30 % a 55 % por rama, nunca dos ramas seguidas.
-- El bicho asoma 3/4 de balanceo antes del cachetazo; el cachetazo es en el punto más bajo del balanceo.
+- Bichos: cálao y loris, en troncos rotos altos a los costados del río. Desde la rama 8, con chance de 30 % a 55 %, solo en el clap de la música (ver "Bichos al compás (21/12)").
+- El bicho asoma 3/4 de balanceo antes del cachetazo; el cachetazo cae con el clap (en el medio del balanceo a doble tiempo, junto con el agarre a tiempo normal).
 - Combo: cada 2 bichos seguidos sube el multiplicador en 1 (x1, x2, x3…). Puntaje = metros × multiplicador.
 - **Cachetazo al aire** (sin bicho, o del lado equivocado): corta el combo, para que no se pueda spamear A/D.
 - 3 bichos perdidos seguidos: −50 puntos y combo a cero.
@@ -368,3 +368,28 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   abre la tienda solo desde el menú principal; T o Esc la cierran.
 - La tienda por ahora es un **panel provisorio** (Sombreros / Skins, "¡Próximamente!")
   hasta tener el diseño final.
+
+## Bichos al compás (21/12)
+
+- Los bichos ya no salen en cualquier balanceo: el cachetazo cae siempre **con el clap**
+  de la música (tiempos 2 y 4 del compás de 4).
+- **A doble tiempo** (menos de 95 BPM, el arranque lento, que queda igual): cada agarre son
+  2 tiempos de música, los agarres caen en 1 y 3 y el clap en el medio entre dos agarres.
+  Ahí va el cachetazo, sin chocar con la flecha.
+- **A tiempo normal** (95 BPM o más): el compás son 4 agarres y el cachetazo cae junto con el
+  agarre 2 o el 4 (se toca la flecha y A/D a la vez).
+- Siguen saliendo al azar con la chance que crece con la distancia (30 % a 55 % por clap a
+  doble tiempo; a tiempo normal hay la mitad de claps, así que la chance por clap sube para
+  que salgan más o menos los mismos). Nunca dos cachetazos a menos de 1,5 agarres.
+  El panal y el cocodrilo salen en los mismos lugares.
+- **Destiempo:** cada 10 a 15 bichos, uno sale en el **tiempo 3** del compás, fuera del clap
+  (a doble tiempo eso cae junto con un agarre). Es siempre cálao o loris, nunca panal ni cocodrilo.
+- Cada bicho se decide unos 4 agarres antes, todavía escondido. Si el ritmo cambia distinto de
+  lo previsto (por ejemplo, al empezar una estampida), el bicho escondido que quedó fuera de
+  lugar se saca antes de que se vea.
+- Al cambiar de doble tiempo a normal (o al revés) la música cambia justo en un agarre; al
+  volver a doble tiempo saltea un tiempo si hace falta, para que el clap quede en el medio.
+- El silbido de aviso suena en el momento del cachetazo: en el medio entre agarres o junto con
+  el agarre, según dónde caiga.
+- Para revisarlo: `godot --headless --path . --fixed-fps 60 --quit-after 20000 -- --autoplay --ritmo`
+  imprime cada bicho planeado y en qué tiempo del compás cae cada cachetazo.

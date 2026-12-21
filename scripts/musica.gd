@@ -129,11 +129,42 @@ func _paso_de(pulso: float) -> int:
 
 ## Doble tiempo mientras el juego va lento; al cambiar, el conteo sigue parejo.
 func _elegir_factor(pulso: float, bpm: float) -> void:
-	var nuevo := 2 if bpm < BPM_DOBLE_TIEMPO else 1
-	if nuevo != _factor:
-		var antes := _paso_de(pulso)
-		_factor = nuevo
-		_offset += antes - _paso_de(pulso)
+	fijar_factor(bpm, roundf(pulso))
+
+
+## Cuántos tiempos de música entran en un pulso del juego (un agarre) a ese BPM.
+static func factor_de(bpm: float) -> int:
+	return 2 if bpm < BPM_DOBLE_TIEMPO else 1
+
+
+func factor() -> int:
+	return _factor
+
+
+## En qué tiempo de la música (negras, contando desde el arranque) cae el pulso
+## `pulso` del juego, con el factor de ahora. Los enteros son tiempos justos:
+## posmod(tiempo, 4) da 0, 1, 2, 3 = tiempo 1, 2, 3, 4 del compás (clap en 2 y 4).
+func tiempo_en(pulso: float) -> float:
+	return (pulso * 4.0 * _factor + _offset) / 4.0
+
+
+## main.gd lo llama en cada agarre con el BPM nuevo. El cambio de factor se hace
+## justo en el agarre (`pulso_agarre`, entero), así el bombo sigue cayendo en los
+## agarres. Al pasar a doble tiempo, el agarre cae siempre en el tiempo 1 o 3 (y
+## el clap en el medio entre dos agarres); si hace falta se saltea un tiempo.
+func fijar_factor(bpm: float, pulso_agarre: float) -> void:
+	var nuevo := factor_de(bpm)
+	if nuevo == _factor:
+		return
+	var n := roundf(pulso_agarre)
+	var paso_n := 4 * roundi((roundi(n * 4.0 * _factor) + _offset) / 4.0)
+	var salto := 0
+	if nuevo == 2 and posmod(paso_n / 4, 2) == 1:
+		salto = 4
+	_factor = nuevo
+	_offset = paso_n + salto - roundi(n * 4.0 * _factor)
+	if _paso_hecho >= 0:
+		_paso_hecho += salto
 
 
 func _mezclar() -> Vector2:
@@ -167,7 +198,8 @@ func _mezclar() -> Vector2:
 ## Avisos de sonido, en tiempo del juego (no de la música), paneados al lado:
 ## - medio pulso antes de cada agarre, un "toc" suave del lado de la rama (preparate);
 ## - justo en el agarre, el "toc" fuerte del mismo lado (¡ahora!). Izquierda grave, derecha aguda;
-## - en el momento del cachetazo, un silbido del lado del bicho.
+## - en el momento del cachetazo, un silbido del lado del bicho (en el medio entre
+##   dos agarres, o junto con el agarre cuando la música ya no va a doble tiempo).
 ## Suenan siempre, toques o no: son la guía, no la respuesta a la tecla.
 func _revisar_avisos(pj: float) -> void:
 	var c := floori(pj * 4.0)
@@ -179,7 +211,9 @@ func _revisar_avisos(pj: float) -> void:
 			continue
 		var q := posmod(_aviso_hecho, 4)
 		if q == 0:
-			var lado: int = consulta_avisos.call(_aviso_hecho / 4).rama
+			var q0: Dictionary = consulta_avisos.call(_aviso_hecho / 4)
+			var lado: int = q0.rama
+			_silbido_bicho(q0.bicho_agarre, q0.trampa_agarre)  # cachetazo junto con el agarre
 			if lado != 0:
 				_tocar("aviso_izq" if lado < 0 else "aviso_der", 0.55, 0.9 * lado, true)
 				if tambores:
@@ -194,10 +228,15 @@ func _revisar_avisos(pj: float) -> void:
 				if tambores:
 					_tocar("tambor_guia", 0.4, 0.6 * prox, true)  # "preparate": golpe suave antes
 			var q4: Dictionary = consulta_avisos.call(_aviso_hecho / 4)
-			if q4.bicho != 0:
-				_tocar("silbido_izq" if q4.bicho < 0 else "silbido_der", 0.45, 0.9 * q4.bicho, true)
-			elif q4.get("trampa", 0) != 0:
-				_tocar("zumbido", 0.35, 0.9 * q4.trampa, true)  # panal: ¡no cachetear!
+			_silbido_bicho(q4.bicho, q4.trampa)
+
+
+## Silbido del lado del bicho en el momento justo del cachetazo (zumbido si es panal).
+func _silbido_bicho(bicho: int, trampa: int) -> void:
+	if bicho != 0:
+		_tocar("silbido_izq" if bicho < 0 else "silbido_der", 0.45, 0.9 * bicho, true)
+	elif trampa != 0:
+		_tocar("zumbido", 0.35, 0.9 * trampa, true)  # panal: ¡no cachetear!
 
 
 ## Suena un efecto en la mezcla, paneado (-1 izquierda, 1 derecha).
