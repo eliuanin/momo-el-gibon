@@ -72,6 +72,21 @@ static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, l
 	return luciernagas
 
 
+## Agarre Largo: la rama de este tramo se quebró y cayó al río (la punta queda en el
+## agua, inclinada). Si el tramo todavía no la armó, queda anotado y se hunde al armarla.
+static func hundir_rama(nodo: Node3D) -> void:
+	nodo.set_meta("hundida", true)
+	if not nodo.has_meta("rama"):
+		return
+	var r: Node3D = nodo.get_meta("rama")
+	var piv: Vector3 = nodo.get_meta("pivote")
+	var lado: int = nodo.get_meta("lado")
+	# Gira sobre el tronco para que la punta baje al agua, y se tuerce un poco.
+	var b := Basis(Vector3.UP, 0.35 * lado) * Basis(Vector3.BACK, 0.5 * lado)
+	var destino := Vector3(piv.x, 0.85, piv.z)
+	r.transform = Transform3D(b, destino - b * piv)
+
+
 ## Espera al cuadro siguiente si el tramo se arma en partes. Devuelve false si
 ## el tramo ya no existe (por ejemplo, se reinició la partida).
 static func _pausa(nodo: Node3D, en_partes: bool) -> bool:
@@ -98,11 +113,23 @@ static func _vegetacion(nodo: Node3D, z0: float, z1: float, rama: Vector3, lado:
 	_arbol(verde, madera, Vector3(tronco_x, 0, 0), alto, 0.38, rng, true)
 	var largo := absf(tronco_x - rama.x) + 0.45
 	var centro_rama := Vector3((tronco_x + rama.x - 0.45 * lado) * 0.5, rama.y + 0.05, 0)
-	_agregar(madera, "cil", Transform3D(Basis.from_euler(Vector3(0, 0, PI * 0.5)).scaled_local(Vector3(0.11, largo, 0.11)), centro_rama), _de(CORTEZA, rng), rng)
+	# La rama va en su propio nodo: en el Agarre Largo se hunde en el río (hundir_rama).
+	var rama_madera := _st()
+	var rama_verde := _st()
+	_agregar(rama_madera, "cil", Transform3D(Basis.from_euler(Vector3(0, 0, PI * 0.5)).scaled_local(Vector3(0.11, largo, 0.11)), centro_rama), _de(CORTEZA, rng), rng)
 	# Ramitas con hojas sobre la rama (sin tapar el punto donde se agarra Momo).
 	for k in 2:
 		var px := lerpf(tronco_x, rama.x, rng.randf_range(0.25, 0.6))
-		_agregar(verde, "esf", _xf(Vector3(px, rama.y + 0.35, rng.randf_range(-0.3, 0.3)), Vector3(0.6, 0.35, 0.5), rng.randf() * TAU), _de(VERDES, rng), rng)
+		_agregar(rama_verde, "esf", _xf(Vector3(px, rama.y + 0.35, rng.randf_range(-0.3, 0.3)), Vector3(0.6, 0.35, 0.5), rng.randf() * TAU), _de(VERDES, rng), rng)
+	var nodo_rama := Node3D.new()
+	nodo.add_child(nodo_rama)
+	_cerrar(nodo_rama, rama_madera, mat_madera)
+	_cerrar(nodo_rama, rama_verde, mat_verde)
+	nodo.set_meta("rama", nodo_rama)
+	nodo.set_meta("pivote", Vector3(tronco_x, rama.y, 0))
+	nodo.set_meta("lado", lado)
+	if nodo.get_meta("hundida", false):
+		hundir_rama(nodo)
 
 	if not await _pausa(nodo, en_partes):
 		return

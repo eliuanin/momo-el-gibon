@@ -436,3 +436,18 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   agarre, así que el de destiempo espera a que la música vaya a tiempo normal.
 - **Cocodrilo:** a tiempo normal gruñe un compás antes (4 agarres) en el mismo "y", salta del
   agua un agarre antes y, si no lo cacheteás, muerde medio agarre después.
+
+## Agarre Largo (evento, v1.4)
+Como una nota larga de los juegos de ritmo. Se anuncia 2 ramas antes ("Se viene... ¡AGARRE LARGO!",
+ícono de barra con dos círculos). En algunas ramas aparece una barra gruesa que va desde la rama hasta
+donde estaban las ramas siguientes, con un puntito por tiempo y el cartel "MANTENÉ 1" o "MANTENÉ 2".
+- Apretás la flecha en el tiempo, como siempre, y la mantenés 1 o 2 tiempos enteros.
+- Momo se balancea fuerte (con 2 tiempos va y vuelve tomando impulso) y un anillo al final de la barra
+  se cierra en el tiempo de soltar ("¡SOLTÁ!").
+- Soltás en el tiempo: Momo pega un mortal por arriba de las ramas caídas al río y agarra la siguiente,
+  que cae en el tiempo de siempre (cada rama hundida cuenta como un tiempo, el ritmo no se corta).
+- Soltar un poco antes (hasta medio tiempo) o un poco tarde: llega igual, pero se corta la racha (como un "casi").
+- Soltar mucho antes, o no soltar: Momo se cae.
+- No hay bichos ni cocodrilo cerca de un agarre largo.
+- Chances de los eventos: tambores 25 %; estampida, agarre largo, tormenta y apagón 18,75 % cada uno.
+  Por ahora (PRIMER_EVENTO_LARGO) el primer evento de cada partida es siempre el Agarre Largo, para probarlo.

@@ -1,6 +1,7 @@
 extends Node3D
 ## Juego principal: Momo se balancea de rama en rama al ritmo.
-## Control (ver docs/MECANICAS.md): un toque por mano, nunca mantener.
+## Control (ver docs/MECANICAS.md): un toque por mano. Solo en el Agarre Largo se
+## mantiene la flecha apretada 1 o 2 tiempos y se suelta en el tiempo.
 ##   ◀ mano izquierda: ← / A / LB      ▶ mano derecha: → / D / RB
 ## Todo el mundo se arma por código para que sea fácil de cambiar desde acá.
 
@@ -8,7 +9,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Subila (por ejemplo a "1.1") cada vez que se publique algo nuevo.
-const VERSION := "1.3"
+const VERSION := "1.4"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -76,6 +77,19 @@ const TAMBORES_RAMAS := 16
 const TAMBORES_AVISO := 2
 const TAMBORES_ANILLO := 0.2  # opacidad de los anillos: hay que guiarse por el oído
 const BRILLO_DURACION := 0.15
+# Agarre Largo: en algunas ramas hay que MANTENER la flecha 1 o 2 tiempos (como una nota
+# larga) y soltarla justo en el tiempo. Momo toma impulso, suelta y vuela por arriba de
+# las ramas que se cayeron al río, hasta la rama siguiente. Todo sigue al pulso: cada
+# rama hundida es un tiempo, así el agarre que viene después cae a tiempo.
+const PRIMER_EVENTO_LARGO := true  # para probarlo: el primer evento de cada partida es este
+const LARGO_AVISO := 2
+const LARGO_PRIMERA := 7  # ramas desde el aviso hasta el primer agarre largo
+const LARGO_RAMAS := 18  # hasta dónde puede haber agarres largos (contando desde el aviso)
+const LARGO_ENTRE_MIN := 3  # agarres normales entre dos agarres largos
+const LARGO_ENTRE_MAX := 4
+const LARGO_TEMPRANO := 0.5  # soltar hasta medio tiempo antes: llega igual ("casi")
+const LARGO_SOLTAR := 2.0  # ángulo (radianes) con que Momo suelta la rama, bien arriba adelante
+const LARGO_VUELO_ALTO := 1.1  # cuánto sube el salto por arriba de las ramas hundidas
 const TORMENTA_VENTANA := 0.65  # con lluvia las ramas resbalan: ventana más chica
 const RACHA_MEDIA := 5  # la música suma bongós y clave
 const RACHA_TENSA := 10  # la música se pone tensa
@@ -116,7 +130,7 @@ var comido_por: Bicho  # si el cocodrilo se comió a Momo
 var tiempo_comido := 0.0
 var motivo_fin := "¡Momo se cayó!"
 
-enum Evento { NINGUNO, TORMENTA, APAGON, ESTAMPIDA, VIENTO, TAMBORES }
+enum Evento { NINGUNO, TORMENTA, APAGON, ESTAMPIDA, VIENTO, TAMBORES, LARGO }
 var evento := Evento.NINGUNO
 var evento_visual := Evento.NINGUNO  # sigue hasta que se termina de ir el efecto
 var evento_fin := 0  # en qué agarre termina
@@ -177,6 +191,18 @@ var proximo_grito := 0
 var banana_salto := 0.0  # saltito de la banana al sumar racha
 var banana_sacudon := 0.0  # sacudida corta al perder la racha
 var cartel_t := 0.0  # tiempo que un cartel de evento no se deja pisar
+# Agarre Largo
+var largo_desde := -1  # agarre en que se anunció el evento
+var largo_evento_fin := -1  # agarre en que termina (después del último agarre largo)
+var sosteniendo := false  # Momo agarrado de una rama larga, con la flecha apretada
+var volando := false  # soltó y va por el aire hasta la rama de después de las hundidas
+var largo_ancla := Vector3.ZERO  # rama de la que se sostiene
+var largo_lado := 0
+var largo_k := 0  # 1 o 2 tiempos
+var largo_agarre := 0  # agarres_total cuando agarró la rama larga
+var tecla_ultima := ""  # acción de la última flecha apretada (la que hay que soltar)
+var tecla_largo := ""
+var forzar_largo := false  # --largo: el primer evento es siempre el Agarre Largo (pruebas)
 
 var rng := RandomNumberGenerator.new()
 var mundo: Node3D
@@ -219,6 +245,7 @@ func _ready() -> void:
 	rng.randomize()
 	autoplay = "--autoplay" in OS.get_cmdline_user_args()
 	log_ritmo = "--ritmo" in OS.get_cmdline_user_args()
+	forzar_largo = "--largo" in OS.get_cmdline_user_args()
 	_registrar_controles()
 	_cargar_record()
 	_cargar_esmeraldas()
@@ -270,7 +297,7 @@ func _ready() -> void:
 	z_inicio = momo.position.z
 	_cam_z = momo.position.z
 	_actualizar_camara(1.0)
-	lbl_centro.text = "MOMO EL GIBÓN\n\nTocá ◀ o ▶ para arrancar\nA / D: cachetazo\n\nRécord: %d puntos (%d m)" % [int(mejor), int(mejor_distancia)]
+	lbl_centro.text = "MOMO EL GIBÓN\n\nTocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\n\nRécord: %d puntos (%d m)" % [int(mejor), int(mejor_distancia)]
 	if autoplay:
 		_modo_prueba()
 
@@ -331,9 +358,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if panel_sonido.visible:
 		return  # con el panel abierto las teclas son para los controles
+	if sosteniendo and tecla_largo != "" and event.is_action_released(tecla_largo):
+		_soltar_largo()
+		return
 	if event.is_action_pressed("mano_izq"):
+		tecla_ultima = "mano_izq"
 		_toque(-1)
 	elif event.is_action_pressed("mano_der"):
+		tecla_ultima = "mano_der"
 		_toque(1)
 	elif event.is_action_pressed("cachete_izq") and estado == Estado.BALANCEO:
 		_cachetazo(-1)
@@ -351,8 +383,8 @@ func _toque(lado: int) -> void:
 			if tiempo_fin > 0.8:
 				get_tree().reload_current_scene()
 		Estado.BALANCEO:
-			if lado == 0:
-				return
+			if lado == 0 or sosteniendo:
+				return  # sosteniendo la rama larga, la otra flecha no hace nada
 			if controles_invertidos():
 				lado = -lado  # ¡viento! izquierda agarra la derecha y al revés
 			_intentar_agarre(lado)
@@ -456,6 +488,12 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	if not perfecto and not casi:
 		# BIEN: golpe de conga apagado, afinado a un tono del acorde.
 		sfx.play("conga", pow(2.0, (musica.nota_bien(racha) - 57) / 12.0), -3.0)
+	_cambiar_de_rama()
+
+
+## Pasa a colgar de la rama siguiente, conservando el ritmo. También la usa el Agarre
+## Largo en las ramas hundidas del medio, que se pasan solas mientras se sostiene.
+func _cambiar_de_rama() -> void:
 	var pos_antes := momo.position
 	var rot_antes := momo.rotation
 	var mano_l_antes := momo.hand_l.global_position
@@ -472,6 +510,7 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	compas += roundf(duracion * bpm / 60.0)  # 2 pulsos el primer balanceo, 1 los demás
 	actual += 1
 	agarres_total += 1
+	_estado_largo()
 	_revisar_eventos()
 	# Se conserva la fase para no perder el ritmo: si agarró antes, el próximo
 	# balanceo arranca un poquito "atrasado", y si agarró tarde, adelantado.
@@ -495,6 +534,7 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	_posar_balanceo()
 	_trans_pos = pos_antes - momo.position
 	_trans_rot = rot_antes - momo.rotation
+	_trans_rot.x = wrapf(_trans_rot.x, -PI, PI)  # el mortal del Agarre Largo da la vuelta entera
 	_trans_rot.y = 0.0
 	_trans_mano_l = mano_l_antes - momo.hand_l.global_position
 	_trans_mano_r = mano_r_antes - momo.hand_r.global_position
@@ -510,11 +550,21 @@ func _process(delta: float) -> void:
 			_posar_colgado(sin(Time.get_ticks_msec() / 600.0) * 0.08)
 		Estado.BALANCEO:
 			t += delta
-			if autoplay and t >= duracion - 0.01:
-				_agarrar(true)
+			if sosteniendo and not autoplay and tecla_largo != "" and not Input.is_action_pressed(tecla_largo):
+				_soltar_largo()  # por si se perdió el evento de soltar (por ejemplo, la ventana perdió el foco)
+			if estado != Estado.BALANCEO:
+				pass
+			elif _hundida_del_medio():
+				if t >= duracion:
+					_cambiar_de_rama()  # sigue sosteniendo: este tiempo se pasa solo
+			elif autoplay and t >= duracion - 0.01:
+				if sosteniendo:
+					_soltar_largo()
+				else:
+					_agarrar(true)
 			_actualizar_bichos()
-			if t > duracion + ventana_casi():
-				_caer()
+			if estado == Estado.BALANCEO and t > duracion + ventana_casi():
+				_caer("¡SOLTÁ!" if sosteniendo else "¡TARDE!")
 			else:
 				manotazo = maxf(manotazo - delta, 0.0)
 				var dec := exp(-TRANSICION_VEL * delta)
@@ -560,6 +610,9 @@ func _posar_colgado(vaiven: float) -> void:
 ## Péndulo: el torso va del punto medio entre (anterior, actual) al punto medio
 ## entre (actual, próxima), pasando por debajo de la rama actual a mitad del balanceo.
 func _posar_balanceo() -> void:
+	if sosteniendo or volando:
+		_posar_largo()
+		return
 	var prev: Vector3 = ramas[actual - 1].pos
 	var a: Vector3 = ramas[actual].pos
 	var b: Vector3 = ramas[actual + 1].pos
@@ -666,6 +719,8 @@ func _manos(agarrada: Vector3, libre: Vector3, lado_agarrado: int) -> void:
 
 func _caer(motivo := "¡TARDE!") -> void:
 	estado = Estado.CAYENDO
+	sosteniendo = false
+	volando = false
 	# Saltito para arriba (sorpresa) y después cae dando vueltas.
 	var costado := -1.0 if rng.randf() < 0.5 else 1.0
 	vel_caida = Vector3(costado * 0.7, 3.8, -2.2)
@@ -759,7 +814,7 @@ func _terminar() -> void:
 		esmeraldas += esmeraldas_ganadas
 		_guardar_esmeraldas()
 	btn_ruedita.visible = true
-	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d esmeraldas\n\nTocá ◀ o ▶ para volver a jugar" % [
+	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d esmeraldas\n\nTocá una flecha para volver a jugar" % [
 		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), esmeraldas_ganadas]
 	if autoplay:
 		print("Distancia: %d m  Puntaje: %d" % [int(distancia), int(puntaje)])
@@ -775,8 +830,8 @@ func _avisos_en_pulso(p: int) -> Dictionary:
 	# La rama actual + 1 se agarra al final de este balanceo; las siguientes, de a un pulso.
 	var fin := int(compas + roundf(duracion * bpm / 60.0))
 	var i := actual + 1 + (p - fin)
-	if i > actual and i < ramas.size():
-		res.rama = ramas[i].lado
+	if i > actual and i < ramas.size() and not _es_hundida_del_medio(ramas[i]):
+		res.rama = ramas[i].lado  # en la última hundida suena igual: es el tiempo de soltar
 	for j in range(maxi(actual - 1, 0), ramas.size()):
 		var b: Bicho = ramas[j].bicho
 		if b == null or b.resuelto():
@@ -895,24 +950,38 @@ func _revisar_eventos() -> void:
 		evento_fin = agarres_total + TAMBORES_RAMAS
 		_feedback("¡ESCUCHÁ!\nseguí el tambor", Color(1.0, 0.8, 0.5), 2.0)
 		return
+	# Agarre Largo anunciado: arranca después de las ramas de aviso.
+	if evento == Evento.NINGUNO and largo_desde >= 0 and agarres_total >= largo_desde + LARGO_AVISO:
+		largo_desde = -1
+		evento = Evento.LARGO
+		evento_visual = evento
+		evento_fin = largo_evento_fin
+		_feedback("¡MANTENÉ LA FLECHA!\ny soltala en el tiempo", Color(0.6, 1.0, 0.85), 2.2)
+		return
 	if evento == Evento.VIENTO and agarres_total == viento_invierte_desde:
-		_feedback("← agarra la derecha →", Color(0.7, 1.0, 0.9), 2.0)
+		_feedback("¡izquierda agarra la derecha!", Color(0.7, 1.0, 0.9), 2.0)
 		cartel_invertido_t = 2.8
 		musica.efecto("rafaga", 0.6, 0.0)
-	if evento == Evento.NINGUNO and estampida_desde < 0 and tambores_desde < 0 and distancia >= proximo_evento_m:
-		# Chances: estampida, tambores, tormenta y apagón 22,5 % cada uno, viento 10 %.
-		# Con el viento apagado se sortea solo entre los demás: 25 % cada uno.
+	if evento == Evento.NINGUNO and estampida_desde < 0 and tambores_desde < 0 and largo_desde < 0 and distancia >= proximo_evento_m:
+		# Chances (con el viento apagado): tambores 25 %; estampida, agarre largo, tormenta
+		# y apagón 18,75 % cada uno. Con el viento prendido, él se lleva el 10 %.
 		var tirada := rng.randf() * (1.0 if VIENTO_ACTIVO else 0.9)
-		if tirada < 0.225:
-			_anunciar_estampida()
-			return
+		if forzar_largo or (PRIMER_EVENTO_LARGO and proximo_evento_m == EVENTO_DESDE):
+			forzar_largo = false
+			tirada = 0.4
 		if tirada >= 0.9:
 			_empezar_viento()
 			return
-		if tirada < 0.45:
+		if tirada < 0.16875:
+			_anunciar_estampida()
+			return
+		if tirada < 0.39375:
 			_anunciar_tambores()
 			return
-		evento = Evento.TORMENTA if tirada < 0.675 else Evento.APAGON
+		if tirada < 0.5625:
+			_anunciar_largo()
+			return
+		evento = Evento.TORMENTA if tirada < 0.73125 else Evento.APAGON
 		evento_visual = evento
 		evento_fin = agarres_total + EVENTO_RAMAS
 		if evento == Evento.TORMENTA:
@@ -1349,7 +1418,9 @@ func _agregar_rama(z: float) -> void:
 		b.visible = _luciernagas_visibles
 	luciernagas.append_array(nuevas)
 
-	var rama := {"pos": pos, "lado": lado, "nodo": nodo, "bicho": null}
+	# largo: en esta rama hay que sostener 1 o 2 tiempos. hundida: rama caída al río
+	# (1, 2: qué tiempo del agarre largo es; largo_k: cuántos tiene ese agarre largo).
+	var rama := {"pos": pos, "lado": lado, "nodo": nodo, "bicho": null, "largo": 0, "hundida": 0, "largo_k": 0}
 	ramas.append(rama)
 
 
@@ -1500,6 +1571,8 @@ func _quizas_bicho(p_tiempo: float, tiempo: int, factor: int, pulso_de: Dictiona
 		return
 	if agarres_total + (j - actual) <= sin_bichos_hasta + 1:
 		return  # en la estampida y el viento no hay bichos
+	if _cerca_de_largo(j):
+		return  # ni cerca de un agarre largo: ahí la mano está ocupada sosteniendo
 	var en_compas := posmod(tiempo, 4)
 	# A doble tiempo el tiempo 3 cae junto con un agarre: el de destiempo espera a que la
 	# música vaya a tiempo normal (ahí va en el "y" del 3).
@@ -1732,7 +1805,7 @@ func _cachetazo(lado: int) -> void:
 		if log_ritmo:
 			var tm := musica.tiempo_en(_pulso_juego())
 			print("PLAC: pulso %.2f (planeado %.1f)  música en el tiempo %.2f del compás  %s" % [_pulso_juego(), b.pulso_golpe, fposmod(tm, 4.0) + 1.0, "doble tiempo" if musica.factor() == 2 else "tiempo normal"])
-		_texto("¡PLAC!" if not perfecto else "¡PLAC! ★", b.punto_golpe() + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.3))
+		_texto("¡PLAC!" if not perfecto else "¡SÚPER PLAC!", b.punto_golpe() + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.3))
 		# Esmeraldas (la moneda de la tienda): solo se ganan cacheteando bichos.
 		var gana := ESMERALDAS_COCO if b.es_coco() else (ESMERALDAS_PERFECTO if perfecto else ESMERALDAS_BICHO)
 		if combo % 5 == 0:
@@ -2006,6 +2079,13 @@ func _dibujar_iconos_evento() -> void:
 			var n := Vector2(-d.y, d.x)
 			hud.draw_colored_polygon(PackedVector2Array([bb + d * 2.0, bb - d * 4.0 + n * 3.0, bb - d * 4.0 - n * 3.0]), col)
 			hud.draw_colored_polygon(PackedVector2Array([a - d * 2.0, a + d * 4.0 + n * 3.0, a + d * 4.0 - n * 3.0]), col)
+	elif evento == Evento.LARGO or largo_desde >= 0:
+		# Nota larga: barra con un círculo en cada punta.
+		hud.draw_rect(Rect2(c - Vector2(16, 10), Vector2(32, 20)), Color(0.02, 0.05, 0.05, 0.7))
+		var col_l := Color(0.6, 1.0, 0.85, late)
+		hud.draw_line(c + Vector2(-9, 0), c + Vector2(9, 0), col_l, 4.0)
+		hud.draw_circle(c + Vector2(-9, 0), 4.0, col_l)
+		hud.draw_arc(c + Vector2(9, 0), 4.0, 0.0, TAU, 12, col_l, 1.5)
 	elif evento == Evento.TAMBORES or tambores_desde >= 0:
 		var golpe := exp(-fposmod(pulso, 1.0) * 6.0) if estado == Estado.BALANCEO else 0.0
 		var s := 1.0 + 0.25 * golpe
@@ -2527,9 +2607,10 @@ func _dibujar_hud() -> void:
 	_dibujar_banana()
 	_dibujar_iconos_evento()
 	_dibujar_cartel_invertido()
+	_dibujar_largos()
 	var prox: Dictionary = ramas[actual + 1]
-	if cam.is_position_behind(prox.pos):
-		return
+	if sosteniendo or cam.is_position_behind(prox.pos):
+		return  # sosteniendo, el anillo es el de soltar (en _dibujar_largos)
 	var centro := cam.unproject_position(prox.pos)
 	# Color y flecha según la TECLA que hay que apretar: con el viento al revés, la
 	# rama izquierda se ve naranja con flecha → (y la derecha celeste con ←).
@@ -2549,6 +2630,224 @@ func _dibujar_hud() -> void:
 		hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r) + 3.0, 0.0, TAU, 20, Color(color, 0.5), 1.0)
 	if evento == Evento.TAMBORES:
 		_dibujar_hojas_tapan(centro)
+
+
+# ---------------------------------------------------------------- Agarre Largo
+
+## Se anuncia 2 ramas antes, como los tambores. Las ramas que se van a saltar se caen
+## al río ya mismo, así se ven venir de lejos.
+func _anunciar_largo() -> void:
+	largo_desde = agarres_total
+	_marcar_agarres_largos()
+	sfx.play("boing", 0.8, -4.0)
+	_feedback("Se viene...\n¡AGARRE LARGO!", Color(0.6, 1.0, 0.85), 2.0)
+
+
+## Elige en qué ramas hay agarre largo (1 tiempo el primero, después 1 o 2 al azar) y
+## hunde las ramas que se saltan. Entre uno y otro, 3 o 4 agarres normales.
+func _marcar_agarres_largos() -> void:
+	var i := actual + LARGO_PRIMERA
+	var fin := mini(actual + LARGO_AVISO + LARGO_RAMAS, ramas.size() - 2)
+	var k := 1
+	var ultima := actual + LARGO_PRIMERA
+	while i + k + 1 <= fin:
+		ramas[i].largo = k
+		for h in range(1, k + 1):
+			ramas[i + h].hundida = h
+			ramas[i + h].largo_k = k
+			Selva.hundir_rama(ramas[i + h].nodo)
+		# Si ya había un bicho escondido planeado ahí cerca, se saca (nadie lo vio).
+		for q in range(i - 1, mini(i + k + 2, ramas.size())):
+			var b: Bicho = ramas[q].bicho
+			if b != null and b.fase == Bicho.Fase.ESCONDIDO:
+				if b.destiempo:
+					bichos_para_destiempo = 0
+				b.queue_free()
+				ramas[q].bicho = null
+		ultima = i + k + 1  # la rama de después de las hundidas
+		i = ultima + rng.randi_range(LARGO_ENTRE_MIN, LARGO_ENTRE_MAX)
+		k = rng.randi_range(1, 2)
+	largo_evento_fin = agarres_total + (ultima - actual) + 1
+
+
+## Al pasar a una rama nueva: ¿empieza a sostener, sigue, o suelta y vuela?
+func _estado_largo() -> void:
+	var r: Dictionary = ramas[actual]
+	if log_ritmo and (r.largo > 0 or r.hundida > 0):
+		print("LARGO: agarre %d  rama largo=%d hundida=%d/%d  pulso %.2f  música tiempo %.2f" % [agarres_total, r.largo, r.hundida, r.largo_k, _pulso_juego(), fposmod(musica.tiempo_en(_pulso_juego()), 4.0) + 1.0])
+	if r.largo > 0:
+		sosteniendo = true
+		volando = false
+		largo_ancla = r.pos
+		largo_lado = r.lado
+		largo_k = r.largo
+		largo_agarre = agarres_total
+		tecla_largo = tecla_ultima
+	elif r.hundida > 0 and r.hundida >= r.largo_k:
+		sosteniendo = false
+		volando = true
+	elif r.hundida == 0:
+		sosteniendo = false
+		volando = false
+
+
+func _es_hundida_del_medio(r: Dictionary) -> bool:
+	return r.hundida > 0 and r.hundida < r.largo_k
+
+
+## Sosteniendo un agarre largo de 2 tiempos, antes del tiempo de soltar.
+func _hundida_del_medio() -> bool:
+	return sosteniendo and _es_hundida_del_medio(ramas[actual + 1])
+
+
+## Soltó la flecha (o la soltó el autoplay). Se juzga contra el tiempo de la última rama
+## hundida: a tiempo vuela; hasta medio tiempo antes (o un poco tarde) llega igual pero se
+## corta la racha, como un agarre "casi"; antes de eso, Momo cae al río.
+func _soltar_largo() -> void:
+	if not sosteniendo or estado != Estado.BALANCEO:
+		return
+	var prox: Dictionary = ramas[actual + 1]
+	var dt := t - duracion
+	var es_ultima: bool = prox.hundida > 0 and prox.hundida >= prox.largo_k
+	if es_ultima and absf(dt) <= ventana_bien():
+		_agarrar(absf(dt) <= ventana_perfecto())
+		_feedback("¡A VOLAR!" if absf(dt) <= ventana_perfecto() else "¡VUELA!", Color(0.6, 1.0, 0.85), 0.7, true)
+	elif es_ultima and dt >= -LARGO_TEMPRANO * duracion and dt <= ventana_casi():
+		_agarrar_casi(dt < 0.0)
+	else:
+		_caer("¡SOLTASTE ANTES!")
+		return
+	if estado == Estado.BALANCEO:
+		sfx.play("aire", 1.3, -2.0)
+		sfx.play("boing", 1.2, -6.0)
+
+
+## Pose del Agarre Largo. Sosteniendo: Momo hace péndulo grande colgado de la rama
+## (con 2 tiempos va y vuelve para tomar impulso) y termina bien arriba, adelante.
+## Volando: sale despedido con un mortal por arriba de las ramas hundidas y estira el
+## brazo para agarrar la rama siguiente justo en el tiempo.
+func _posar_largo() -> void:
+	var largo_brazo := COLGADO + 0.37
+	var k_ag := clampf(agarre_t / AGARRE_DURACION, 0.0, 1.0)
+	var rebote := sin(PI * k_ag) * (1.0 - k_ag) * 1.6 if agarre_t < AGARRE_DURACION else 0.0
+	if sosteniendo:
+		var u := float(agarres_total - largo_agarre) + clampf(t / duracion, 0.0, 1.2)
+		var th := _angulo_largo(u)
+		var cuerpo := largo_ancla + Vector3(-largo_ancla.x * 0.5, -cos(th) * largo_brazo, -sin(th) * largo_brazo)
+		cuerpo.y -= 0.16 * rebote
+		momo.position = cuerpo + _trans_pos
+		momo.rotation = Vector3(th + 0.25 * rebote, 0, 0) + _trans_rot
+		momo.legs.rotation.x = 0.5 - 0.5 * th  # patea para adelante en la subida
+		momo.legs.scale.x = 1.0
+		momo.helmet.rotation = Vector3(0.3 * sin(th), 0, 0)
+		var base := momo.transform.basis
+		var libre := momo.shoulder_global(-largo_lado) + base * Vector3(-0.3 * largo_lado, -0.85, -0.15)
+		_manos(largo_ancla, libre, largo_lado)
+		return
+	# Volando.
+	var p := clampf(t / duracion, 0.0, 1.0)
+	var desde := largo_ancla + Vector3(-largo_ancla.x * 0.5, -cos(LARGO_SOLTAR) * largo_brazo, -sin(LARGO_SOLTAR) * largo_brazo)
+	var a: Vector3 = ramas[actual].pos
+	var b: Vector3 = ramas[actual + 1].pos
+	var hasta := (a + b) * 0.5 + Vector3(0, -COLGADO - 0.22, 0)
+	var cuerpo := desde.lerp(hasta, p)
+	cuerpo.y += LARGO_VUELO_ALTO * 4.0 * p * (1.0 - p)
+	momo.position = cuerpo + _trans_pos
+	# Mortal para adelante: termina derecho (como al arrancar un balanceo) para agarrar.
+	var giro := lerpf(LARGO_SOLTAR, TAU + 0.25, smoothstep(0.0, 0.8, p))
+	momo.rotation = Vector3(wrapf(giro, -PI, PI), 0, 0) + _trans_rot
+	var hecho := smoothstep(0.55, 1.0, p)
+	momo.legs.rotation.x = lerpf(1.4, 0.3, hecho)  # piernas encogidas en el mortal
+	momo.helmet.rotation = Vector3.ZERO
+	var base2 := momo.transform.basis
+	var lado_b: int = ramas[actual + 1].lado
+	var recogida := momo.shoulder_global(lado_b) + base2 * Vector3(0.35 * lado_b, 0.55, -0.2)
+	var a_la_rama := recogida.lerp(b, hecho)
+	var otra := momo.shoulder_global(-lado_b) + base2 * Vector3(-0.35 * lado_b, 0.45 - 1.1 * hecho, -0.2)
+	_manos(otra, a_la_rama, -lado_b)
+
+
+## Ángulo del péndulo largo (0 = colgado derecho, negativo = atrás, positivo = adelante)
+## a los `u` tiempos de haber agarrado la rama larga.
+func _angulo_largo(u: float) -> float:
+	if largo_k >= 2 and u < 1.0:
+		# Primer tiempo: va para adelante y vuelve, más atrás, tomando impulso.
+		return lerpf(-0.7, -0.95, u) + 1.7 * sin(PI * u)
+	var desde := -0.95 if largo_k >= 2 else -0.7
+	var v := clampf(u - float(largo_k - 1), 0.0, 1.2)
+	var e := smoothstep(0.0, 1.0, minf(v, 1.0))
+	return lerpf(desde, LARGO_SOLTAR, e) + 0.3 * maxf(v - 1.0, 0.0)
+
+
+## ¿La rama j (de la que cuelga Momo) está pegada a un agarre largo? Ahí no van bichos.
+func _cerca_de_largo(j: int) -> bool:
+	for q in range(j - 1, j + 2):
+		if q >= 0 and q < ramas.size() and (ramas[q].largo > 0 or ramas[q].hundida > 0):
+			return true
+	return false
+
+
+## Nota larga en pantalla: una barra gruesa desde la rama larga hasta donde estaban las
+## ramas hundidas (con un puntito por cada tiempo) y un anillo al final que se cierra
+## en el tiempo de soltar.
+func _dibujar_largos() -> void:
+	var fuente := ThemeDB.fallback_font
+	var desde := actual - (agarres_total - largo_agarre) if sosteniendo else actual + 1
+	for i in range(maxi(desde, 0), mini(actual + 5, ramas.size())):
+		var r: Dictionary = ramas[i]
+		if r.largo <= 0 or i + r.largo >= ramas.size():
+			continue
+		var k: int = r.largo
+		var pts: Array[Vector2] = []
+		var atras := false
+		for h in k + 1:
+			var pos: Vector3 = ramas[i + h].pos
+			if cam.is_position_behind(pos):
+				atras = true
+				break
+			pts.append(cam.unproject_position(pos))
+		if atras:
+			continue
+		var tecla: int = -r.lado if controles_invertidos() else r.lado
+		var color := Color(0.45, 0.8, 1.0) if tecla < 0 else Color(1.0, 0.6, 0.2)
+		var cerca := i == actual + 1 or (sosteniendo and i == actual - (agarres_total - largo_agarre))
+		var alfa := 1.0 if cerca or (sosteniendo and i <= actual) else 0.55
+		# Cuánto de la nota ya se sostuvo (0..1).
+		var hecho := 0.0
+		var u := 0.0
+		if sosteniendo and i == actual - (agarres_total - largo_agarre):
+			u = float(agarres_total - largo_agarre) + clampf(t / duracion, 0.0, 1.0)
+			hecho = u / k
+		for h in k:
+			hud.draw_line(pts[h], pts[h + 1], Color(0.02, 0.02, 0.08, 0.8 * alfa), 11.0)
+		for h in k:
+			hud.draw_line(pts[h], pts[h + 1], Color(color, 0.55 * alfa), 7.0)
+			# Lo que ya se sostuvo se pinta lleno y brillante.
+			var f := clampf(hecho * k - h, 0.0, 1.0)
+			if f > 0.0:
+				hud.draw_line(pts[h], pts[h].lerp(pts[h + 1], f), Color(1.0, 1.0, 0.85, alfa), 5.0)
+		for h in range(1, k + 1):
+			hud.draw_circle(pts[h], 3.0, Color(color, alfa))
+		var fin := pts[k]
+		if sosteniendo and hecho > 0.0:
+			# Anillo de soltar: se cierra justo en el tiempo.
+			var resta := clampf((float(k) - u) / float(k), 0.0, 1.0)
+			hud.draw_arc(fin, 5.0, 0.0, TAU, 16, Color.WHITE, 1.0)
+			hud.draw_arc(fin, lerpf(5.0, 30.0, resta), 0.0, TAU, 20, color, 2.5)
+			var ultimo_tiempo := float(k) - u < 1.0
+			var txt := "¡SOLTÁ!" if ultimo_tiempo else "MANTENÉ"
+			var tc := Color(1.0, 1.0, 0.6) if ultimo_tiempo else Color(0.85, 1.0, 0.95)
+			var tp := fin + Vector2(-20.0, -14.0)
+			hud.draw_string_outline(fuente, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
+			hud.draw_string(fuente, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, tc)
+		else:
+			hud.draw_arc(fin, 6.0, 0.0, TAU, 16, Color(color, alfa), 2.0)
+		if i == actual + 1:
+			# Arriba de la rama larga: cuántos tiempos hay que sostener.
+			var et := "MANTENÉ %d" % k
+			var ep := pts[0] + Vector2(-22.0, -20.0)
+			hud.draw_string_outline(fuente, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
+			hud.draw_string(fuente, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 1.0, 0.95))
 
 
 # ---------------------------------------------------------------- Prueba automática
