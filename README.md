@@ -6,13 +6,6 @@
 
 Se publica solo: cada vez que se sube algo a `main`, GitHub lo exporta a Web y actualiza la página (`.github/workflows/web.yml`).
 
-## ⬇️ Descargar y jugar (Windows)
-
-**[Descargar Momo-el-Gibon.zip](https://github.com/eliuanin/momo-el-gibon/raw/main/descargar/Momo-el-Gibon.zip)** (37 MB)
-
-1. Descomprimí el zip y abrí `MomoElGibon.exe`. No hace falta instalar nada.
-2. Si Windows muestra "Windows protegió su PC", tocá **Más información** → **Ejecutar de todas formas** (el .exe no está firmado).
-
 **Controles:** ◀ / ▶ agarrar la próxima rama al ritmo · A / D cachetazo a los bichos (¡a las abejas no!) · Esc sonido (antes de arrancar o al perder).
 
 ---
