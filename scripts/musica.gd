@@ -35,7 +35,6 @@ var volumen := 0.0  # volumen general (sube y baja suave)
 var volumen_objetivo := 0.6
 var vol_musica := 1.0  # lo elige el jugador con la ruedita (0..1)
 var vol_efectos := 1.0  # avisos y efectos mezclados acá (0..1)
-var _ef := Vector2.ZERO  # parte de efectos de la última muestra mezclada
 var nivel := 0.0  # intensidad suavizada 0..2
 
 var _player: AudioStreamPlayer
@@ -169,8 +168,6 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 		_lp = Vector2(lx, ly)
 		_duck = dk
 		j = fin
-	if libres > 0:
-		_ef = Vector2(_acc_el[libres - 1], _acc_er[libres - 1])
 	_gen.push_buffer(salida)
 
 
@@ -943,53 +940,3 @@ static func _transponer(m: PackedFloat32Array, factor: float) -> PackedFloat32Ar
 		o[i] = m[mini(int(i * factor), m.size() - 1)]
 	return o
 
-
-## Arma un .wav de muestra (sin el juego) para escuchar la música: va pasando
-## por los 3 niveles de intensidad al tempo de juego que se le pase.
-## Con `con_agarres` simula un PERFECTO en cada pulso (snap + pluck con eco).
-func exportar_wav(ruta: String, seg_pulso: float, pulsos_por_nivel: int, con_agarres := false) -> void:
-	if _muestras.is_empty():
-		_armar_muestras()
-	var golpe := snap(_rng)
-	var ultimo_pulso := -1
-	volumen = 1.0
-	_voces.clear()
-	_paso_hecho = -1
-	_offset = 0
-	_factor = 2 if 60.0 / seg_pulso < BPM_DOBLE_TIEMPO else 1
-	var total := int(pulsos_por_nivel * 3 * seg_pulso * RATE)
-	var datos := PackedByteArray()
-	datos.resize(total * 4)
-	for i in total:
-		var pulso := i / RATE / seg_pulso
-		nivel = float(mini(int(pulso / pulsos_por_nivel), 2))
-		racha_actual = [0, 5, 10][int(nivel)]
-		if con_agarres and int(pulso) > ultimo_pulso:
-			ultimo_pulso = int(pulso)
-			var racha := ultimo_pulso + 1
-			var nota := nota_perfecto(racha)
-			var vol: float = VOL_PERFECTO[capa_perfecto(racha)]
-			perfecto(float(ultimo_pulso), racha, nota, vol)
-			_voces.append([golpe, 0, 0.8, 0.0, true])
-			_voces.append([pluck_nota(capa_perfecto(racha), nota), 0, vol, 0.0, true, 0.0])
-		var paso := _paso_de(pulso)
-		while paso > _paso_hecho:
-			_paso_hecho += 1
-			_disparar(_paso_hecho)
-		_acc_l = PackedFloat64Array([0.0])
-		_acc_r = PackedFloat64Array([0.0])
-		_acc_el = PackedFloat64Array([0.0])
-		_acc_er = PackedFloat64Array([0.0])
-		_mezclar(0, 1)
-		var m := Vector2(_acc_l[0], _acc_r[0]) * GANANCIA + Vector2(_acc_el[0], _acc_er[0]) * 0.85 * GANANCIA
-		datos.encode_s16(i * 4, int(_limitar(m.x) * 30000.0))
-		datos.encode_s16(i * 4 + 2, int(_limitar(m.y) * 30000.0))
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = int(RATE)
-	w.stereo = true
-	w.data = datos
-	w.save_to_wav(ruta)
-	_voces.clear()
-	_paso_hecho = -1
-	volumen = 0.0

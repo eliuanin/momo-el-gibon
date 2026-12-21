@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.6.2"
+const VERSION := "1.7"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -79,7 +79,6 @@ const VIENTO_GRACIA := 2  # ramas antes de que se inviertan los controles
 const VIENTO_BPM := 0.85  # el ritmo baja un poco para dar margen mental
 const TAMBORES_RAMAS := 16
 const TAMBORES_AVISO := 2
-const TAMBORES_ANILLO := 0.2  # opacidad de los anillos: hay que guiarse por el oído
 const BRILLO_DURACION := 0.15
 # Agarre Largo: en algunas ramas hay que MANTENER la flecha 1 o 2 tiempos (como una nota
 # larga) y soltarla justo en el tiempo. Momo toma impulso, suelta y vuela por arriba de
@@ -232,7 +231,6 @@ var _luciernagas_visibles := true
 
 var hud: Control
 var lbl_dist: Label
-var lbl_racha: Label
 var lbl_metros: Label
 var lbl_combo: Label
 var lbl_centro: Label
@@ -1393,13 +1391,6 @@ func _actualizar_racha(delta: float) -> void:
 	racha_antes = racha
 	chispas.emitting = en_racha
 	chispas.scale_amount_max = 2.6 if racha >= RACHA_TENSA else 1.9
-	if lbl_racha:
-		var oro := Color(1.0, 0.85, 0.25) if racha >= RACHA_MEDIA else Color.WHITE
-		if racha >= RACHA_TENSA:
-			oro = Color(1.0, 0.55, 0.2)
-		lbl_racha.modulate = oro.lerp(Color.WHITE, p)
-		lbl_racha.scale = Vector2.ONE * (1.0 + 0.35 * p)
-		lbl_racha.pivot_offset = Vector2(lbl_racha.size.x, 8)
 
 
 # ---------------------------------------------------------------- Cámara
@@ -2382,7 +2373,6 @@ func _crear_hud() -> void:
 	lbl_dist = _label(Vector2(9, 5), HORIZONTAL_ALIGNMENT_LEFT, 12)
 	lbl_metros = _label(Vector2(9, 20), HORIZONTAL_ALIGNMENT_LEFT, 9)
 	lbl_metros.label_settings.font_color = Color(1.0, 0.92, 0.7)
-	lbl_racha = _label(Vector2(6, 4), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_combo = _label(Vector2(6, 48), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_centro = _label(Vector2(0, 60), HORIZONTAL_ALIGNMENT_CENTER, 12)
 	lbl_feedback = _label(Vector2(0, 34), HORIZONTAL_ALIGNMENT_CENTER, 12)
@@ -2599,13 +2589,14 @@ func _actualizar_hud(delta: float) -> void:
 	lbl_dist.text = "%d pts" % int(puntaje)
 	lbl_metros.text = "%d m" % int(distancia)
 	lbl_combo.text = ("Combo %d  x%d" % [combo, multiplicador()]) if combo > 0 else ""
-	for tx in textos:
-		tx.t -= delta
-	textos = textos.filter(func(tx): return tx.t > 0.0)
-	for g in gemas:
-		g.t -= delta
-	gemas = gemas.filter(func(g): return g.t > 0.0)
-	lbl_racha.text = ""  # la racha ahora es la banana (_dibujar_banana)
+	if not textos.is_empty():
+		for tx in textos:
+			tx.t -= delta
+		textos = textos.filter(func(tx): return tx.t > 0.0)
+	if not gemas.is_empty():
+		for g in gemas:
+			g.t -= delta
+		gemas = gemas.filter(func(g): return g.t > 0.0)
 	feedback_t = maxf(feedback_t - delta, 0.0)
 	cartel_t = maxf(cartel_t - delta, 0.0)
 	cartel_invertido_t = maxf(cartel_invertido_t - delta, 0.0)
