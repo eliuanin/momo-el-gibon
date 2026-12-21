@@ -8,7 +8,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Subila (por ejemplo a "1.1") cada vez que se publique algo nuevo.
-const VERSION := "1.2"
+const VERSION := "1.3"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -1485,9 +1485,13 @@ func _planear_bichos() -> void:
 	planeado_hasta = maxf(planeado_hasta, hasta)
 
 
-## ¿Va un bicho para cachetear en el pulso `p` (tiempo `tiempo` de la música)?
-## Nunca dos cachetazos muy seguidos: así queda "pac, plac, pac".
-func _quizas_bicho(p: float, tiempo: int, factor: int, pulso_de: Dictionary) -> void:
+## ¿Va un bicho para cachetear cerca del tiempo `tiempo` de la música (que cae en el
+## pulso `p_tiempo`)? Nunca dos cachetazos muy seguidos: así queda "pac, plac, pac".
+## Nunca junto con un agarre (no da el tiempo de reacción para elegir entre la flecha y
+## A/D): a doble tiempo el clap ya cae en el medio entre dos agarres; a tiempo normal el
+## clap cae con el agarre, así que el cachetazo va medio agarre después (en el "y").
+func _quizas_bicho(p_tiempo: float, tiempo: int, factor: int, pulso_de: Dictionary) -> void:
+	var p := _golpe_en(p_tiempo, factor)
 	if p < pulso_arranque + BICHOS_DESDE_RAMA or p - ultimo_golpe < BICHO_SEPARACION:
 		return
 	var base := _pulso_agarre(actual)
@@ -1497,7 +1501,9 @@ func _quizas_bicho(p: float, tiempo: int, factor: int, pulso_de: Dictionary) -> 
 	if agarres_total + (j - actual) <= sin_bichos_hasta + 1:
 		return  # en la estampida y el viento no hay bichos
 	var en_compas := posmod(tiempo, 4)
-	var destiempo := bichos_para_destiempo <= 0
+	# A doble tiempo el tiempo 3 cae junto con un agarre: el de destiempo espera a que la
+	# música vaya a tiempo normal (ahí va en el "y" del 3).
+	var destiempo := bichos_para_destiempo <= 0 and factor == 1
 	if destiempo:
 		if en_compas != 2:
 			return  # el de destiempo espera al próximo tiempo 3
@@ -1520,6 +1526,8 @@ func _quizas_bicho(p: float, tiempo: int, factor: int, pulso_de: Dictionary) -> 
 	elif distancia >= COCO_DESDE and rng.randf() < COCO_PROB:
 		tipo = Bicho.Tipo.COCODRILO
 	var pulso_aviso := _pulso_aviso_coco(p, tiempo, factor, pulso_de)
+	if tipo == Bicho.Tipo.COCODRILO and pulso_aviso <= _pulso_juego() + 0.25:
+		tipo = Bicho.Tipo.CALAO  # no llega a gruñir a tiempo
 	# Un solo anillo por lado: si este lado está ocupado probamos el otro, y si no, nada.
 	var aviso_nuevo := (p - pulso_aviso) * 60.0 / bpm if tipo == Bicho.Tipo.COCODRILO else _tiempo_aviso()
 	if not _lado_libre(p, lado, aviso_nuevo):
@@ -1558,10 +1566,20 @@ func _pulso_de_tiempo(tiempos: Array) -> Dictionary:
 	return res
 
 
+## Pulso del cachetazo para un bicho que va con el tiempo de la música que cae en
+## `p_tiempo`: a doble tiempo el mismo (clap, en el medio entre agarres); a tiempo
+## normal, medio agarre después (en el "y"), para no chocar con la flecha.
+func _golpe_en(p_tiempo: float, factor: int) -> float:
+	return p_tiempo if factor == 2 else p_tiempo + 0.5
+
+
 ## Pulso en que gruñe el cocodrilo que se cachetea en el pulso `p` (tiempo `tiempo` de
-## la música): el mismo clap del compás anterior, 4 tiempos antes. Si ese tiempo no está
-## en la lista (la música salteó uno al cambiar de ritmo), se cuenta con el factor.
+## la música): el mismo lugar del compás anterior, 4 tiempos antes. A tiempo normal es
+## un compás = 4 agarres antes. Si ese tiempo no está en la lista (la música salteó uno
+## al cambiar de ritmo), se cuenta con el factor.
 func _pulso_aviso_coco(p: float, tiempo: int, factor: int, pulso_de: Dictionary) -> float:
+	if factor == 1:
+		return p - float(COCO_AVISO_TIEMPOS)
 	var antes := tiempo - COCO_AVISO_TIEMPOS
 	if pulso_de.has(antes):
 		return pulso_de[antes]
@@ -1576,8 +1594,9 @@ func _revisar_bichos_planeados() -> void:
 	var tiempos := {}
 	var lista := _tiempos_musica(hasta)
 	var pulso_de := _pulso_de_tiempo(lista)
+	# {pulso del cachetazo: [tiempo de la música, factor]} para cada tiempo de la lista.
 	for tm in lista:
-		tiempos[snappedf(tm[0], 0.5)] = tm[1]
+		tiempos[snappedf(_golpe_en(tm[0], tm[2]), 0.5)] = [tm[1], tm[2]]
 	for i in range(actual, ramas.size()):
 		var b: Bicho = ramas[i].bicho
 		if b == null or b.fase != Bicho.Fase.ESCONDIDO:
@@ -1585,14 +1604,17 @@ func _revisar_bichos_planeados() -> void:
 		var clave := snappedf(b.pulso_golpe, 0.5)
 		var bien := false
 		if tiempos.has(clave):
-			var en_compas := posmod(int(tiempos[clave]), 4)
-			bien = en_compas == 2 if b.destiempo else (en_compas == 1 or en_compas == 3)
+			var en_compas := posmod(int(tiempos[clave][0]), 4)
+			var fac: int = tiempos[clave][1]
+			if b.destiempo:
+				bien = en_compas == 2 and fac == 1
+			else:
+				bien = en_compas == 1 or en_compas == 3
 		elif b.pulso_golpe > hasta:
 			bien = true  # todavía no se puede saber
 		if bien and b.es_coco() and tiempos.has(clave):
-			# Si el ritmo cambió, el gruñido se vuelve a acomodar al clap del compás anterior.
-			var tc := int(tiempos[clave])
-			b.pulso_aviso = _pulso_aviso_coco(b.pulso_golpe, tc, Musica.factor_de(bpm), pulso_de)
+			# Si el ritmo cambió, el gruñido se vuelve a acomodar al compás anterior.
+			b.pulso_aviso = _pulso_aviso_coco(b.pulso_golpe, int(tiempos[clave][0]), tiempos[clave][1], pulso_de)
 		if not bien:
 			if b.destiempo:
 				bichos_para_destiempo = 0  # que salga en el próximo tiempo 3
@@ -1656,8 +1678,9 @@ func _actualizar_bichos() -> void:
 					b.perder()  # dejar pasar el panal está bien: no cuenta como perdido
 					_texto("¡bien!", b.punto_golpe(), Color(0.6, 1.0, 0.6))
 				elif b.es_coco():
-					# ¡ÑAM! en el tiempo siguiente de la música (medio agarre a doble tiempo).
-					if _pulso_juego() >= b.pulso_golpe + 1.0 / musica.factor() - 0.001:
+					# ¡ÑAM! en el tiempo siguiente de la música: medio agarre después (a doble
+					# tiempo es el tiempo siguiente; a tiempo normal, el agarre que sigue al "y").
+					if _pulso_juego() >= b.pulso_golpe + 0.5 - 0.001:
 						if log_ritmo:
 							print("ÑAM: pulso %.2f  música en el tiempo %.2f del compás" % [_pulso_juego(), fposmod(musica.tiempo_en(_pulso_juego()), 4.0) + 1.0])
 						_comido(b)

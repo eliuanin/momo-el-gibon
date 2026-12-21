@@ -424,3 +424,15 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 - Ritmo de Tambores sale igual que los demás: con el viento apagado, estampida, tambores,
   tormenta y apagón 25 % cada uno (antes los tambores ~17 %). Con el viento prendido:
   22,5 % cada uno y viento 10 %.
+
+## Cachetazo nunca junto con un agarre (21/12, v1.3)
+
+- Desde que la música deja de ir a doble tiempo (95 BPM, cerca de los 225 m, cuando ya es de
+  día y la música suena más calmada), el clap caía justo con el agarre: había que tocar la
+  flecha y A/D a la vez, sin tiempo humano para elegir.
+- Ahora, a tiempo normal, el cachetazo va **medio agarre después del clap** (en el "y" del 2 y
+  del 4), en el medio entre dos agarres, igual que a doble tiempo. El silbido suena ahí.
+- **Destiempo:** a tiempo normal va en el "y" del 3. A doble tiempo el tiempo 3 cae con un
+  agarre, así que el de destiempo espera a que la música vaya a tiempo normal.
+- **Cocodrilo:** a tiempo normal gruñe un compás antes (4 agarres) en el mismo "y", salta del
+  agua un agarre antes y, si no lo cacheteás, muerde medio agarre después.
