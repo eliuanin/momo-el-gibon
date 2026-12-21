@@ -28,6 +28,9 @@ var estado_envio := Estado.NADA
 var mi_id := ""  # id del último puntaje que mandó este jugador
 var mi_posicion := 0  # puesto en el ranking del último envío (1 = primero)
 var mi_entrada := {}  # {tag, puntaje, distancia} del último envío
+## Id del puntaje de esta partida: si un envío parece fallar y se reintenta, se usa
+## el mismo id, así nunca queda repetido en el ranking.
+var _id_envio := ""
 ## Para probar contra el emulador de Firebase: --ranking-local=127.0.0.1:8085
 var _base_local := ""
 
@@ -89,7 +92,9 @@ func enviar(tag: String, puntaje: int, distancia: int, agarres: int, segundos: i
 	if not activo() or estado_envio == Estado.CARGANDO:
 		return
 	estado_envio = Estado.CARGANDO
-	var id := _id_nuevo()
+	if _id_envio == "":
+		_id_envio = _id_nuevo()
+	var id := _id_envio
 	var nombre := "projects/%s/databases/(default)/documents/%s/%s" % [_proyecto(), COLECCION, id]
 	var campos := {
 		"tag": {"stringValue": tag},
@@ -103,14 +108,22 @@ func enviar(tag: String, puntaje: int, distancia: int, agarres: int, segundos: i
 		"update": {"name": nombre, "fields": campos},
 		"updateTransforms": [{"fieldPath": "fecha", "setToServerValue": "REQUEST_TIME"}],
 		"currentDocument": {"exists": false}}]}
-	_pedir(":commit", cuerpo, func(ok: bool, _datos: Variant) -> void:
-		if not ok:
-			estado_envio = Estado.ERROR
-			envio_listo.emit()
-			return
+	var guardado := func() -> void:
 		mi_id = id
 		mi_entrada = {"id": id, "tag": tag, "puntaje": puntaje, "distancia": distancia}
-		_buscar_posicion(puntaje))
+		_buscar_posicion(puntaje)
+	_pedir(":commit", cuerpo, func(ok: bool, _datos: Variant) -> void:
+		if ok:
+			guardado.call()
+			return
+		# Puede que se haya guardado igual (o que ya estuviera de un intento
+		# anterior): si el puntaje con este id existe, cuenta como guardado.
+		_pedir("/%s/%s" % [COLECCION, id], {}, func(existe: bool, _d: Variant) -> void:
+			if existe:
+				guardado.call()
+			else:
+				estado_envio = Estado.ERROR
+				envio_listo.emit(), HTTPClient.METHOD_GET))
 
 
 ## Cuántos puntajes hay más altos que el mío: ese +1 es mi puesto.
@@ -151,18 +164,27 @@ func _id_nuevo() -> String:
 	return id
 
 
-## POST con JSON; `listo` recibe (ok, respuesta JSON).
-func _pedir(accion: String, cuerpo: Dictionary, listo: Callable) -> void:
+## Pedido con JSON (POST por defecto); `listo` recibe (ok, respuesta JSON).
+func _pedir(accion: String, cuerpo: Dictionary, listo: Callable, metodo := HTTPClient.METHOD_POST) -> void:
 	var http := HTTPRequest.new()
 	http.timeout = 12.0
+	# En el navegador la respuesta ya llega descomprimida pero con el encabezado
+	# "gzip": si Godot la intenta descomprimir otra vez, falla aunque el servidor
+	# haya contestado bien (por eso en la v1.6 se guardaba y decía que no).
+	http.accept_gzip = false
 	add_child(http)
 	http.request_completed.connect(func(resultado: int, codigo: int, _h: PackedStringArray, datos: PackedByteArray) -> void:
 		http.queue_free()
-		var ok := resultado == HTTPRequest.RESULT_SUCCESS and codigo >= 200 and codigo < 300
+		var resultado_ok := resultado == HTTPRequest.RESULT_SUCCESS or resultado == HTTPRequest.RESULT_BODY_DECOMPRESS_FAILED
+		var ok := resultado_ok and codigo >= 200 and codigo < 300
 		if not ok:
 			push_warning("Ranking: %s falló (resultado %d, código %d) %s" % [accion, resultado, codigo, datos.get_string_from_utf8().left(300)])
 		listo.call(ok, JSON.parse_string(datos.get_string_from_utf8()) if ok else null))
-	var err := http.request(_url(accion), ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify(cuerpo))
+	var err: int
+	if metodo == HTTPClient.METHOD_GET:
+		err = http.request(_url(accion), [], metodo)
+	else:
+		err = http.request(_url(accion), ["Content-Type: application/json"], metodo, JSON.stringify(cuerpo))
 	if err != OK:
 		http.queue_free()
 		listo.call(false, null)
