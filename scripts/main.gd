@@ -90,6 +90,7 @@ var cachete_t := 0.0  # animación del cachetazo
 var cachete_obj := Vector3.ZERO
 var cachete_lado := 0
 var textos: Array[Dictionary] = []  # textos que flotan: {texto, pos, t, color}
+var gemas: Array[Dictionary] = []  # esmeraldas que saltan al cachetear: {pos, t, n}
 var manotazo := 0.0
 var vel_caida := Vector3.ZERO
 var giro_caida := Vector3.ZERO
@@ -141,11 +142,14 @@ var viento_invierte_desde := -1  # agarre desde el que los controles van al rev�
 var viento_lean := 0.0  # inclinación de Momo por el viento
 var viento_rafaga_t := 0.0
 var cartel_invertido_t := 0.0
-var bananas := 0  # monedas guardadas entre partidas (user://save.cfg)
-var bananas_ganadas := 0  # las que sumó la última partida
+var esmeraldas := 0  # monedas guardadas entre partidas (user://save.cfg)
+var esmeraldas_ganadas := 0  # las que juntó la partida (solo cacheteando bichos)
 var tienda_abierta := false
 var tienda: Control
-const PUNTOS_POR_BANANA := 10
+const ESMERALDAS_BICHO := 1  # cachetazo a un bicho
+const ESMERALDAS_PERFECTO := 2  # cachetazo perfecto (★)
+const ESMERALDAS_COCO := 3  # cachetazo a un cocodrilo
+const ESMERALDAS_COMBO := 3  # premio cada 5 cachetazos seguidos
 var tambores_desde := -1  # agarre en que se anunció el Ritmo de Tambores
 var estampida_hasta := -1
 var bpm_mult := 1.0
@@ -196,7 +200,7 @@ func _ready() -> void:
 	autoplay = "--autoplay" in OS.get_cmdline_user_args()
 	_registrar_controles()
 	_cargar_record()
-	_cargar_bananas()
+	_cargar_esmeraldas()
 	_crear_materiales()
 	Selva.crear_materiales()
 
@@ -725,12 +729,11 @@ func _terminar() -> void:
 	if not autoplay:
 		mejor_distancia = maxf(mejor_distancia, distancia)
 		_guardar_record()
-		bananas_ganadas = int(puntaje / PUNTOS_POR_BANANA)
-		bananas += bananas_ganadas
-		_guardar_bananas()
+		esmeraldas += esmeraldas_ganadas
+		_guardar_esmeraldas()
 	btn_ruedita.visible = true
-	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d bananas\n\nTocá ◀ o ▶ para volver a jugar" % [
-		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), bananas_ganadas]
+	lbl_centro.text = motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d esmeraldas\n\nTocá ◀ o ▶ para volver a jugar" % [
+		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), esmeraldas_ganadas]
 	if autoplay:
 		print("Distancia: %d m  Puntaje: %d" % [int(distancia), int(puntaje)])
 
@@ -1477,6 +1480,13 @@ func _cachetazo(lado: int) -> void:
 		get_tree().create_timer(0.14).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10), -6.0))
 		var perfecto := absf(c.restante) <= ventana_perfecto()
 		_texto("¡PLAC!" if not perfecto else "¡PLAC! ★", b.punto_golpe() + Vector3(0, 0.3, 0), Color(1.0, 0.85, 0.3))
+		# Esmeraldas (la moneda de la tienda): solo se ganan cacheteando bichos.
+		var gana := ESMERALDAS_COCO if b.es_coco() else (ESMERALDAS_PERFECTO if perfecto else ESMERALDAS_BICHO)
+		if combo % 5 == 0:
+			gana += ESMERALDAS_COMBO
+		if not autoplay:
+			esmeraldas_ganadas += gana
+		gemas.append({"pos": b.punto_golpe() + Vector3(0, 0.75, 0), "t": 1.1, "n": gana})
 		var risa := "jaja" if combo < 4 else ("jajaja" if combo < 8 else "¡JAJAJAJA!")
 		_texto(risa, momo.global_position + Vector3(-0.5 * lado, 0.9, 0), Color(1.0, 1.0, 1.0))
 	else:
@@ -1498,6 +1508,39 @@ func _bicho_perdido(b: Bicho) -> void:
 		_texto("-%d  (3 bichos seguidos)" % int(CASTIGO_PUNTOS), momo.global_position + Vector3(0, 1.0, 0), Color(1.0, 0.35, 0.3))
 	else:
 		_texto("se escapó", b.punto_golpe(), Color(0.8, 0.8, 0.9))
+
+
+## Esmeralda que salta del bicho cacheteado y sube con "+N".
+func _dibujar_gemas() -> void:
+	var fuente := ThemeDB.fallback_font
+	for g in gemas:
+		if cam.is_position_behind(g.pos):
+			continue
+		var vida: float = 1.1 - g.t
+		# Salta para arriba (rebotito) y después flota.
+		var p := cam.unproject_position(g.pos) + Vector2(0, -vida * 20.0 - sin(minf(vida / 0.35, 1.0) * PI) * 8.0)
+		var a := clampf(g.t / 0.3, 0.0, 1.0)
+		var esc := 5.5 + 3.0 * maxf(0.0, 1.0 - vida / 0.15)  # aparece grande y se acomoda
+		_dibujar_gema(hud, p + Vector2(-10, -4), esc, a)
+		var txt := "+%d" % g.n
+		hud.draw_string_outline(fuente, p + Vector2(-1, 1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, 3, Color(0.0, 0.06, 0.02, a))
+		hud.draw_string(fuente, p + Vector2(-1, 1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.55, 1.0, 0.65, a))
+
+
+## Esmeralda pixelada (corte esmeralda: corona chata arriba, punta abajo).
+func _dibujar_gema(ci: CanvasItem, c: Vector2, s: float, a: float = 1.0) -> void:
+	var pts := PackedVector2Array([Vector2(-1.0, -0.35), Vector2(-0.5, -1.0), Vector2(0.5, -1.0), Vector2(1.0, -0.35), Vector2(0.0, 1.1)])
+	var forma := PackedVector2Array()
+	for q in pts:
+		forma.append(c + q * s)
+	ci.draw_colored_polygon(forma, Color(0.1, 0.72, 0.35, a))
+	# Facetas: mesa clara arriba, lado oscuro a la derecha.
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.5, -1.0) * s, c + Vector2(0.5, -1.0) * s, c + Vector2(0.3, -0.35) * s, c + Vector2(-0.3, -0.35) * s]), Color(0.55, 1.0, 0.7, a))
+	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0.3, -0.35) * s, c + Vector2(1.0, -0.35) * s, c + Vector2(0.0, 1.1) * s]), Color(0.03, 0.45, 0.22, a))
+	var cerrada := forma.duplicate()
+	cerrada.append(forma[0])
+	ci.draw_polyline(cerrada, Color(0.0, 0.08, 0.03, a), maxf(1.0, s * 0.12))
+	ci.draw_rect(Rect2(c + Vector2(-0.55, -0.8) * s, Vector2(maxf(1.0, s * 0.2), maxf(1.0, s * 0.2))), Color(1, 1, 1, 0.9 * a))  # brillito
 
 
 func _texto(texto: String, pos: Vector3, color: Color) -> void:
@@ -1721,31 +1764,20 @@ func _dibujar_iconos_evento() -> void:
 		hud.draw_line(c + Vector2(4, -12) * s, c + Vector2(1, -4) * s, Color(0.6, 0.4, 0.2), 2.0)  # baqueta
 
 
-## Contador de bananas (monedas) arriba a la derecha: banana grande con el número
-## adentro, con borde negro grueso.
-func _dibujar_contador_bananas() -> void:
+## Contador de esmeraldas (monedas) arriba a la derecha: esmeralda grande con el
+## número adentro, con borde negro grueso.
+func _dibujar_contador_esmeraldas() -> void:
 	var fuente := ThemeDB.fallback_font
 	var c := Vector2(282.0, 22.0)
-	var esc := 1.9
-	var afuera := PackedVector2Array()
-	var adentro := PackedVector2Array()
-	for k in 11:
-		var a := lerpf(0.08, 0.92, k / 10.0) * PI
-		afuera.append(c + Vector2(cos(a) * 18.0, sin(a) * 9.0 - 2.0) * esc)
-	for k in 11:
-		var a := lerpf(0.92, 0.08, k / 10.0) * PI
-		adentro.append(c + Vector2(cos(a) * 16.0, sin(a) * 3.0 - 4.0) * esc)
-	var forma := afuera + adentro
-	hud.draw_colored_polygon(forma, Color(1.0, 0.86, 0.2))
-	var cerrada := forma.duplicate()
-	cerrada.append(forma[0])
-	hud.draw_polyline(cerrada, Color(0.05, 0.03, 0.0), 2.0)
-	hud.draw_line(c + Vector2(-20, 8), c + Vector2(12, 9), Color(1, 1, 0.8), 1.0)  # brillo
-	hud.draw_rect(Rect2(afuera[0] - Vector2(2, 5), Vector2(4, 5)), Color(0.35, 0.22, 0.08))  # cabito
-	var num := str(bananas)
+	_dibujar_gema(hud, c + Vector2(0, -2), 17.0)
+	# Destello que titila.
+	var br := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 300.0)
+	hud.draw_line(c + Vector2(-13, -17), c + Vector2(-13, -11), Color(1, 1, 1, br), 1.0)
+	hud.draw_line(c + Vector2(-16, -14), c + Vector2(-10, -14), Color(1, 1, 1, br), 1.0)
+	var num := str(esmeraldas)
 	var tam := 13
 	var w := fuente.get_string_size(num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
-	var np := Vector2(c.x - w * 0.5, c.y + 8.0)
+	var np := Vector2(c.x - w * 0.5, c.y + 4.0)
 	hud.draw_string_outline(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 5, Color(0.02, 0.02, 0.02))
 	hud.draw_string(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color.WHITE)
 
@@ -1810,7 +1842,7 @@ func _dibujar_tienda() -> void:
 			tienda.draw_rect(Rect2(ic + Vector2(-8, -1), Vector2(16, 3)), Color(0.7, 0.2, 0.15))
 		else:
 			tienda.draw_colored_polygon(PackedVector2Array([ic + Vector2(-12, -8), ic + Vector2(-5, -10), ic + Vector2(5, -10), ic + Vector2(12, -8), ic + Vector2(14, -2), ic + Vector2(8, -2), ic + Vector2(8, 9), ic + Vector2(-8, 9), ic + Vector2(-8, -2), ic + Vector2(-14, -2)]), Color(0.45, 0.75, 0.95))
-	var tengo := "Tenés %d bananas" % bananas
+	var tengo := "Tenés %d esmeraldas" % esmeraldas
 	var gw := fuente.get_string_size(tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
 	tienda.draw_string_outline(fuente, Vector2(160 - gw * 0.5, 192), tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0, 0, 0))
 	tienda.draw_string(fuente, Vector2(160 - gw * 0.5, 192), tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.86, 0.3))
@@ -2163,6 +2195,9 @@ func _actualizar_hud(delta: float) -> void:
 	for tx in textos:
 		tx.t -= delta
 	textos = textos.filter(func(tx): return tx.t > 0.0)
+	for g in gemas:
+		g.t -= delta
+	gemas = gemas.filter(func(g): return g.t > 0.0)
 	lbl_racha.text = ""  # la racha ahora es la banana (_dibujar_banana)
 	feedback_t = maxf(feedback_t - delta, 0.0)
 	cartel_t = maxf(cartel_t - delta, 0.0)
@@ -2207,8 +2242,9 @@ func _dibujar_lineas_velocidad() -> void:
 ## Anillo que se cierra sobre la próxima rama (celeste = izquierda, naranja = derecha).
 func _dibujar_hud() -> void:
 	_dibujar_textos()
+	_dibujar_gemas()
 	if estado == Estado.INICIO or estado == Estado.FIN:
-		_dibujar_contador_bananas()
+		_dibujar_contador_esmeraldas()
 		if estado == Estado.INICIO and not tienda_abierta:
 			_dibujar_aviso_tienda()
 	if estado != Estado.BALANCEO:
@@ -2269,16 +2305,19 @@ func _cargar_record() -> void:
 		mejor_distancia = cf.get_value("momo", "mejor_distancia", 0.0)
 
 
-func _cargar_bananas() -> void:
+func _cargar_esmeraldas() -> void:
 	var cf := ConfigFile.new()
 	if cf.load("user://save.cfg") == OK:
-		bananas = cf.get_value("momo", "bananas", 0)
+		# Si venía de la versión con bananas, se pasan a esmeraldas.
+		esmeraldas = cf.get_value("momo", "esmeraldas", cf.get_value("momo", "bananas", 0))
 
 
-func _guardar_bananas() -> void:
+func _guardar_esmeraldas() -> void:
 	var cf := ConfigFile.new()
 	cf.load("user://save.cfg")  # conserva lo que haya (skins, sombreros, etc.)
-	cf.set_value("momo", "bananas", bananas)
+	cf.set_value("momo", "esmeraldas", esmeraldas)
+	if cf.has_section_key("momo", "bananas"):
+		cf.erase_section_key("momo", "bananas")
 	cf.save("user://save.cfg")
 
 

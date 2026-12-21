@@ -353,12 +353,17 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   Con el viento apagado las chances quedan: tormenta, apagón y estampida ~28 % cada uno,
   tambores ~17 %.
 
-## Bananas (monedas) y tienda (21/12)
+## Esmeraldas (monedas) y tienda (21/12)
 
-- Al terminar cada partida (no en modo práctica) se suma **1 banana cada 10 puntos**.
-  El total se guarda en `user://save.cfg` y se muestra al perder ("+N bananas").
-- En el menú (y al perder) hay un **contador de bananas** arriba a la derecha: banana
-  pixelada con el número adentro, borde negro grueso.
+- La moneda de la tienda son las **esmeraldas** (antes eran bananas; un save viejo se
+  pasa solo a esmeraldas). La banana queda solo para la racha y el casco.
+- **Solo se ganan cacheteando bichos**: al cachetear salta una esmeralda con "+N".
+  Normal 1, perfecto (★) 2, cocodrilo 3, y +3 extra cada 5 cachetazos seguidos.
+  En modo práctica no se ganan.
+- Al terminar se suman al total, que se guarda en `user://save.cfg` (clave
+  `esmeraldas`), y se muestra al perder ("+N esmeraldas").
+- En el menú (y al perder) hay un **contador de esmeraldas** arriba a la derecha:
+  esmeralda pixelada con el número adentro, borde negro y un destello que titila.
 - Abajo del menú titila "APRETÁ T PARA ABRIR LA TIENDA". **T** (o **Y** en el joystick)
   abre la tienda solo desde el menú principal; T o Esc la cierran.
 - La tienda por ahora es un **panel provisorio** (Sombreros / Skins, "¡Próximamente!")
