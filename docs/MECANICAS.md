@@ -443,6 +443,7 @@ Como una nota larga de los juegos de ritmo. Se anuncia 2 ramas antes ("Se viene.
 En vez del círculo, la rama tiene una cápsula estirada hacia el lado de la flecha (→ para la derecha,
 ← para la izquierda), más larga si son 2 tiempos, con un puntito por tiempo y el cartel "MANTENÉ 1" o
 "MANTENÉ 2". El anillo que se acerca también es estirado (v1.5): se ve desde antes de apretar.
+La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se pise con la nota anterior.
 - Apretás la flecha en el tiempo, como siempre, y la mantenés 1 o 2 tiempos enteros.
 - Momo se balancea fuerte (con 2 tiempos va y vuelve tomando impulso) y la barra se va vaciando hacia
   la rama; cuando se termina, es el tiempo de soltar ("¡SOLTÁ!").

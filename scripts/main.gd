@@ -8,8 +8,9 @@ extends Node3D
 enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
-## perder. Subila (por ejemplo a "1.1") cada vez que se publique algo nuevo.
-const VERSION := "1.5"
+## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
+## (1.5 → 1.5.1 → 1.5.2).
+const VERSION := "1.5.1"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -2800,16 +2801,9 @@ const LARGO_PX_TIEMPO := 24.0  # largo de la cápsula por cada tiempo
 
 
 func _dibujar_largos() -> void:
-	# Las que vienen más adelante (no la próxima): cápsula chica, para verlas venir.
-	for i in range(actual + 2, mini(actual + 5, ramas.size())):
-		var r: Dictionary = ramas[i]
-		if r.largo <= 0 or cam.is_position_behind(r.pos):
-			continue
-		var c := cam.unproject_position(r.pos)
-		var tecla: int = -r.lado if controles_invertidos() else r.lado
-		var col := Color(0.45, 0.8, 1.0) if tecla < 0 else Color(1.0, 0.6, 0.2)
-		_capsula(c, float(tecla), LARGO_PX_TIEMPO * 0.6 * r.largo, 4.0, Color(col, 0.45), true)
-		_capsula(c, float(tecla), LARGO_PX_TIEMPO * 0.6 * r.largo, 4.0, Color(col, 0.8), false, 1.0)
+	# Solo se dibuja la nota de la próxima rama (en _dibujar_nota_larga) y la que se está
+	# sosteniendo: si se mostraban antes, con dos ramas seguidas del mismo lado la cápsula
+	# se pisaba con la anterior y parecía que la larga era esa.
 	if not sosteniendo:
 		return
 	# Sosteniendo: la nota está pegada a la rama de la que cuelga.
