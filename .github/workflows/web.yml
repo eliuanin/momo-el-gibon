@@ -58,6 +58,9 @@ jobs:
           godot --headless --path . --export-release Web "$RUNNER_TEMP/sitio/index.html"
           test -f "$RUNNER_TEMP/sitio/index.wasm"
 
+      - name: Ponerle la versión al juego (para que el navegador no use uno viejo)
+        run: python3 .github/scripts/version_web.py "$RUNNER_TEMP/sitio" "${GITHUB_SHA::7}"
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ${{ runner.temp }}/sitio
