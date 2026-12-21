@@ -74,6 +74,14 @@ var _lp := Vector2.ZERO
 func _ready() -> void:
 	_rng.seed = 1234
 	_armar_muestras()
+	# Los plucks del eco del PERFECTO se arman todos al cargar: armarlos la primera
+	# vez que suena cada nota hacía un tirón en medio de la partida.
+	for compas in BAJOS.size():
+		var raiz: int = BAJOS[compas] + 24
+		var iv: Array = ACORDES[compas]
+		for nota in [raiz, raiz + iv[1], raiz + iv[2], raiz + 12]:
+			for capa in 3:
+				pluck_nota(capa, nota)
 	var stream := AudioStreamGenerator.new()
 	stream.mix_rate = RATE
 	stream.buffer_length = BUFFER
@@ -106,7 +114,24 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 
 	var salida := PackedVector2Array()
 	salida.resize(libres)
-	for j in libres:
+	# Se mezcla por tramos: en cada muestra donde toca algo (una semicorchea de la
+	# música o un cuarto de pulso de los avisos) se disparan los sonidos, y entre
+	# medio se suman las voces de corrido. Suena igual que mezclar muestra por
+	# muestra, pero en el navegador cuesta mucho menos (antes pegaba tirones).
+	_acc_l.resize(libres)
+	_acc_r.resize(libres)
+	_acc_el.resize(libres)
+	_acc_er.resize(libres)
+	_acc_l.fill(0.0)
+	_acc_r.fill(0.0)
+	_acc_el.fill(0.0)
+	_acc_er.fill(0.0)
+	var c_lp := lerpf(1.0, 0.06, _filtro)
+	var g_mus := (0.6 if tambores else 1.0) * volumen * vol_musica * GANANCIA
+	var g_ef := 0.85 * vol_efectos * GANANCIA
+	var baja_duck := 1.0 / (0.1 * RATE)
+	var j := 0
+	while j < libres:
 		var tiempo := (en_cola + j) / RATE + latencia
 		var pj := pulso + tiempo / seg_pulso
 		var paso := _paso_de(pj)
@@ -114,13 +139,45 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 			_paso_hecho += 1
 			_disparar(_paso_hecho)
 		_revisar_avisos(pj)
-		var mus := _mezclar()
-		# Pasa-bajos breve cuando perdés el envión (agarre "casi").
-		_lp += (mus - _lp) * lerpf(1.0, 0.06, _filtro)
-		_duck = maxf(_duck - 1.0 / (0.1 * RATE), 0.0)  # ~100 ms
-		var m := _lp * (1.0 - 0.4 * _duck) * (0.6 if tambores else 1.0) * volumen * vol_musica * GANANCIA + _ef * 0.85 * vol_efectos * GANANCIA
-		salida[j] = Vector2(_limitar(m.x), _limitar(m.y))
+		# Hasta dónde no toca nada nuevo: se estima con cuentas y se confirma con
+		# la misma fórmula de muestra por muestra (así no cambia ni una muestra).
+		var est := (float(_paso_hecho - _offset + 1) / (4.0 * _factor) - pulso) * seg_pulso - latencia
+		est = minf(est, (float(_aviso_hecho + 1) / 4.0 - pulso) * seg_pulso - latencia)
+		var fin := clampi(ceili(est * RATE) - en_cola, j + 1, libres)
+		while fin > j + 1 and _toca_algo(fin - 1, pulso, seg_pulso, en_cola, latencia):
+			fin -= 1
+		while fin < libres and not _toca_algo(fin, pulso, seg_pulso, en_cola, latencia):
+			fin += 1
+		_mezclar(j, fin)
+		var lx := _lp.x
+		var ly := _lp.y
+		var dk := _duck
+		for i in range(j, fin):
+			# Pasa-bajos breve cuando perdés el envión (agarre "casi").
+			lx += (_acc_l[i] - lx) * c_lp
+			ly += (_acc_r[i] - ly) * c_lp
+			dk = maxf(dk - baja_duck, 0.0)  # ~100 ms
+			var d := (1.0 - 0.4 * dk) * g_mus
+			# Limitador suave (como _limitar, escrito acá para que sea más liviano).
+			var x := lx * d + _acc_el[i] * g_ef
+			var y := ly * d + _acc_er[i] * g_ef
+			if absf(x) > 0.8:
+				x = signf(x) * (0.8 + 0.2 * tanh((absf(x) - 0.8) / 0.2))
+			if absf(y) > 0.8:
+				y = signf(y) * (0.8 + 0.2 * tanh((absf(y) - 0.8) / 0.2))
+			salida[i] = Vector2(x, y)
+		_lp = Vector2(lx, ly)
+		_duck = dk
+		j = fin
+	if libres > 0:
+		_ef = Vector2(_acc_el[libres - 1], _acc_er[libres - 1])
 	_gen.push_buffer(salida)
+
+
+## ¿En la muestra `k` del buffer toca una semicorchea nueva o un aviso nuevo?
+func _toca_algo(k: int, pulso: float, seg_pulso: float, en_cola: int, latencia: float) -> bool:
+	var pk := pulso + ((en_cola + k) / RATE + latencia) / seg_pulso
+	return _paso_de(pk) > _paso_hecho or floori(pk * 4.0) != _aviso_hecho
 
 
 func _paso_de(pulso: float) -> int:
@@ -167,32 +224,49 @@ func fijar_factor(bpm: float, pulso_agarre: float) -> void:
 		_paso_hecho += salto
 
 
-func _mezclar() -> Vector2:
-	var l := 0.0
-	var r := 0.0
-	var el := 0.0
-	var er := 0.0
+var _acc_l := PackedFloat64Array()
+var _acc_r := PackedFloat64Array()
+var _acc_el := PackedFloat64Array()
+var _acc_er := PackedFloat64Array()
+
+
+## Suma las voces que suenan en las muestras [desde, hasta) del buffer.
+## Una voz que termina adentro del tramo se saca (como antes, muestra a muestra).
+func _mezclar(desde: int, hasta: int) -> void:
+	var largo := hasta - desde
 	var k := 0
 	while k < _voces.size():
 		var v: Array = _voces[k]
 		var m: PackedFloat32Array = v[0]
 		var p: int = v[1]
-		if p >= m.size():
+		var n := mini(largo, m.size() - p)
+		if n <= 0:
 			_voces.remove_at(k)
 			continue
-		if v.size() > 5 and v[5] > 0.0:
-			v[2] = maxf(v[2] - v[5], 0.0)  # eco apagándose
-		var x: float = m[p] * v[2]
-		if v[4]:
-			el += x * (1.0 - maxf(v[3], 0.0))
-			er += x * (1.0 + minf(v[3], 0.0))
+		var vol: float = v[2]
+		var paneo: float = v[3]
+		var gl := 1.0 - maxf(paneo, 0.0)
+		var gr := 1.0 + minf(paneo, 0.0)
+		var al := _acc_el if v[4] else _acc_l
+		var ar := _acc_er if v[4] else _acc_r
+		var baja: float = v[5] if v.size() > 5 else 0.0
+		if baja > 0.0:
+			for i in n:  # eco apagándose
+				vol = maxf(vol - baja, 0.0)
+				var x: float = m[p + i] * vol
+				al[desde + i] += x * gl
+				ar[desde + i] += x * gr
+			v[2] = vol
 		else:
-			l += x * (1.0 - maxf(v[3], 0.0))
-			r += x * (1.0 + minf(v[3], 0.0))
-		v[1] = p + 1
+			for i in n:
+				var x: float = m[p + i] * vol
+				al[desde + i] += x * gl
+				ar[desde + i] += x * gr
+		v[1] = p + n
+		if n < largo:
+			_voces.remove_at(k)  # terminó adentro del tramo
+			continue
 		k += 1
-	_ef = Vector2(el, er)
-	return Vector2(l, r)
 
 
 ## Avisos de sonido, en tiempo del juego (no de la música), paneados al lado:
@@ -902,7 +976,12 @@ func exportar_wav(ruta: String, seg_pulso: float, pulsos_por_nivel: int, con_aga
 		while paso > _paso_hecho:
 			_paso_hecho += 1
 			_disparar(_paso_hecho)
-		var m := _mezclar() * GANANCIA + _ef * 0.85 * GANANCIA
+		_acc_l = PackedFloat64Array([0.0])
+		_acc_r = PackedFloat64Array([0.0])
+		_acc_el = PackedFloat64Array([0.0])
+		_acc_er = PackedFloat64Array([0.0])
+		_mezclar(0, 1)
+		var m := Vector2(_acc_l[0], _acc_r[0]) * GANANCIA + Vector2(_acc_el[0], _acc_er[0]) * 0.85 * GANANCIA
 		datos.encode_s16(i * 4, int(_limitar(m.x) * 30000.0))
 		datos.encode_s16(i * 4 + 2, int(_limitar(m.y) * 30000.0))
 	var w := AudioStreamWAV.new()

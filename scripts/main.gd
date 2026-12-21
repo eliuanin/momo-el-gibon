@@ -6,6 +6,10 @@ extends Node3D
 
 enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 
+## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
+## perder. Subila (por ejemplo a "1.1") cada vez que se publique algo nuevo.
+const VERSION := "1.0"
+
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
 const BPM_MAX := 160.0
@@ -258,6 +262,7 @@ func _ready() -> void:
 
 	_crear_lluvia()
 	_crear_chispas()
+	_precalentar_shaders()
 	_crear_hud()
 	_crear_ruedita()
 	_cargar_ajustes()
@@ -1200,6 +1205,42 @@ func _crear_chispas() -> void:
 	momo.add_child(chispas)
 
 
+## En el navegador cada shader se compila la primera vez que algo lo dibuja, y eso
+## congela el juego un instante (el primer bicho, la primera lluvia, las primeras
+## chispas de la racha...). Acá se dibuja una copia chiquitita e invisible de cada
+## cosa frente a la cámara durante unos cuadros de la pantalla de inicio, así ya
+## quedan compiladas antes de jugar.
+func _precalentar_shaders() -> void:
+	var caja := Node3D.new()
+	cam.add_child(caja)
+	caja.position = Vector3(0, 0, -1.0)
+	# Halo de los bichos (es el único con un shader propio).
+	var halo_mat := ShaderMaterial.new()
+	halo_mat.shader = preload("res://shaders/brillo.gdshader")
+	PS1.add_mesh(caja, PS1.sphere(0.001), halo_mat)
+	# Partículas: lluvia, hojas del viento, salpicadura y chispas de la racha.
+	for p: CPUParticles3D in [lluvia, hojas_viento, salpicadura, chispas]:
+		var copia := p.duplicate() as CPUParticles3D
+		copia.amount = 1
+		copia.one_shot = false
+		copia.lifetime = 10.0
+		copia.local_coords = true
+		copia.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINT
+		copia.direction = Vector3.ZERO
+		copia.spread = 0.0
+		copia.gravity = Vector3.ZERO
+		copia.initial_velocity_min = 0.0
+		copia.initial_velocity_max = 0.0
+		copia.scale_amount_min = 0.001
+		copia.scale_amount_max = 0.001
+		copia.position = Vector3.ZERO
+		copia.emitting = true
+		caja.add_child(copia)
+	for i in 4:
+		await get_tree().process_frame
+	caja.queue_free()
+
+
 func _actualizar_racha(delta: float) -> void:
 	palpito = maxf(palpito - delta * 6.0, 0.0)
 	var p := palpito * palpito * palpito_fuerza
@@ -1300,7 +1341,11 @@ func _agregar_rama(z: float) -> void:
 	var z_atras := z + SEPARACION_MIN
 	if ramas.size() > 0:
 		z_atras = ramas[-1].pos.z
-	var nuevas := Selva.construir_tramo(nodo, z_atras, z, pos, lado, rng, {"bicho": mat_bicho})
+	# Cada tramo con su propio azar: así puede armarse de a poco (en partes, ya
+	# jugando) sin mezclarse con el azar de los bichos.
+	var rng_tramo := RandomNumberGenerator.new()
+	rng_tramo.seed = rng.randi()
+	var nuevas := Selva.construir_tramo(nodo, z_atras, z, pos, lado, rng_tramo, {"bicho": mat_bicho}, estado != Estado.INICIO)
 	for b in nuevas:
 		b.visible = _luciernagas_visibles
 	luciernagas.append_array(nuevas)
@@ -1963,6 +2008,15 @@ func _dibujar_contador_esmeraldas() -> void:
 	hud.draw_string(fuente, np, num, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color.WHITE)
 
 
+## Número de versión, chiquito abajo a la izquierda (a la derecha está la ruedita).
+func _dibujar_version() -> void:
+	var fuente := ThemeDB.fallback_font
+	var txt := "v" + VERSION
+	var p := Vector2(4.0, 235.0)
+	hud.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 3, Color(0.02, 0.02, 0.08))
+	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.7))
+
+
 ## Aviso abajo en el menú: "APRETÁ T PARA ABRIR LA TIENDA", con brillo suave.
 func _dibujar_aviso_tienda() -> void:
 	var fuente := ThemeDB.fallback_font
@@ -2426,6 +2480,7 @@ func _dibujar_hud() -> void:
 	_dibujar_gemas()
 	if estado == Estado.INICIO or estado == Estado.FIN:
 		_dibujar_contador_esmeraldas()
+		_dibujar_version()
 		if estado == Estado.INICIO and not tienda_abierta:
 			_dibujar_aviso_tienda()
 	if estado != Estado.BALANCEO:

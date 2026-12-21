@@ -56,16 +56,41 @@ static func altura(x: float, z: float) -> float:
 
 ## Construye un tramo entre z0 (atrás) y z1 (adelante, más negativo).
 ## Devuelve las luciérnagas creadas (se animan desde main.gd).
-static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, lado: int, rng: RandomNumberGenerator, mats: Dictionary) -> Array[Node3D]:
+## Con `en_partes`, el resto de la vegetación se arma de a poco en los cuadros
+## siguientes (el tramo nuevo está lejos, tapado por la niebla): armarlo entero
+## de golpe en el agarre hacía pegar un tirón en el navegador.
+static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, lado: int, rng: RandomNumberGenerator, mats: Dictionary, en_partes := false) -> Array[Node3D]:
+	var luciernagas: Array[Node3D] = []
+	var zc := nodo.position.z  # el nodo está en z = rama.z; todo se arma en local
+	# Luciérnagas.
+	for k in 5:
+		var b := PS1.add_mesh(nodo, PS1.box(Vector3(0.05, 0.05, 0.05)), mats.bicho,
+			Vector3(rng.randf_range(-6, 6), rng.randf_range(0.6, 5.0), rng.randf_range(z1 - zc, z0 - zc)))
+		b.set_meta("base", b.position)
+		luciernagas.append(b)
+	_vegetacion(nodo, z0, z1, rama, lado, rng, en_partes)
+	return luciernagas
+
+
+## Espera al cuadro siguiente si el tramo se arma en partes. Devuelve false si
+## el tramo ya no existe (por ejemplo, se reinició la partida).
+static func _pausa(nodo: Node3D, en_partes: bool) -> bool:
+	if en_partes:
+		await nodo.get_tree().process_frame
+	return is_instance_valid(nodo) and nodo.is_inside_tree()
+
+
+static func _vegetacion(nodo: Node3D, z0: float, z1: float, rama: Vector3, lado: int, rng: RandomNumberGenerator, en_partes: bool) -> void:
 	var verde := _st()
 	var madera := _st()
 	var piedra := _st()
 	var flores := _st()
 	var rayos := _st()
-	var luciernagas: Array[Node3D] = []
-	var zc := nodo.position.z  # el nodo está en z = rama.z; todo se arma en local
+	var zc := nodo.position.z
 
 	_piso(nodo, z0, z1, zc, rng)
+	if not await _pausa(nodo, en_partes):
+		return
 
 	# 1) El árbol de la rama: tronco al costado, rama hacia el centro, copa grande arriba.
 	var tronco_x := lado * rng.randf_range(2.8, 3.4)
@@ -79,6 +104,8 @@ static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, l
 		var px := lerpf(tronco_x, rama.x, rng.randf_range(0.25, 0.6))
 		_agregar(verde, "esf", _xf(Vector3(px, rama.y + 0.35, rng.randf_range(-0.3, 0.3)), Vector3(0.6, 0.35, 0.5), rng.randf() * TAU), _de(VERDES, rng), rng)
 
+	if not await _pausa(nodo, en_partes):
+		return
 	# 2) Más árboles cerca del camino, de los dos lados (ahí van a estar los bichos).
 	for k in 2:
 		var s := -lado if k == 0 else lado
@@ -93,6 +120,8 @@ static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, l
 		var z := rng.randf_range(z1 - zc, z0 - zc)
 		_arbol(verde, madera, Vector3(x, 0, z), rng.randf_range(7.0, 12.0), rng.randf_range(0.35, 0.7), rng, rng.randf() < 0.7)
 
+	if not await _pausa(nodo, en_partes):
+		return
 	# 4) Sotobosque: que casi no se vea pasto pelado.
 	for k in 16:
 		var p := _punto_seco(z0 - zc, z1 - zc, zc, 1.7, ANCHO * 0.6, rng)
@@ -111,6 +140,8 @@ static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, l
 			continue
 		_pasto(verde, p, rng)
 
+	if not await _pausa(nodo, en_partes):
+		return
 	# 5) Piedras en la orilla del río y alguna roca grande.
 	for k in 4:
 		var z := rng.randf_range(z1 - zc, z0 - zc)
@@ -169,24 +200,18 @@ static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, l
 		if rng.randf() < 0.5:
 			_agregar(verde, "esf", _xf(Vector3(x, arriba - largo_l, z), Vector3(0.12, 0.2, 0.12), 0.0), _de(HELECHOS, rng), rng)
 
-	# 8) Luciérnagas.
-	for k in 5:
-		var b := PS1.add_mesh(nodo, PS1.box(Vector3(0.05, 0.05, 0.05)), mats.bicho,
-			Vector3(rng.randf_range(-6, 6), rng.randf_range(0.6, 5.0), rng.randf_range(z1 - zc, z0 - zc)))
-		b.set_meta("base", b.position)
-		luciernagas.append(b)
-
+	if not await _pausa(nodo, en_partes):
+		return
 	_cerrar(nodo, verde, mat_verde)
 	_cerrar(nodo, madera, mat_madera)
 	_cerrar(nodo, piedra, mat_piedra)
 	_cerrar(nodo, flores, mat_flor)
 	_cerrar(nodo, rayos, mat_rayo)
-	return luciernagas
 
 
 # ------------------------------------------------------------- Piezas
 
-static func _arbol(verde: SurfaceTool, madera: SurfaceTool, base: Vector3, alto: float, radio: float, rng: RandomNumberGenerator, con_copa: bool) -> void:
+static func _arbol(verde: Malla, madera: Malla, base: Vector3, alto: float, radio: float, rng: RandomNumberGenerator, con_copa: bool) -> void:
 	var col := _de(CORTEZA, rng)
 	_agregar(madera, "cil_fino", _xf(base + Vector3(0, alto * 0.5 - 0.3, 0), Vector3(radio, alto, radio), rng.randf() * TAU), col, rng)
 	# Raíces que salen en diagonal.
@@ -206,7 +231,7 @@ static func _arbol(verde: SurfaceTool, madera: SurfaceTool, base: Vector3, alto:
 		_agregar(verde, "esf", _xf(top + off, Vector3(rr * 1.2, rr * 0.55, rr), rng.randf() * TAU), _de(VERDES, rng), rng)
 
 
-static func _helecho(st: SurfaceTool, p: Vector3, tam: float, rng: RandomNumberGenerator) -> void:
+static func _helecho(st: Malla, p: Vector3, tam: float, rng: RandomNumberGenerator) -> void:
 	var hojas := rng.randi_range(5, 8)
 	var col: Color = _de(HELECHOS, rng)
 	for k in hojas:
@@ -221,7 +246,7 @@ static func _helecho(st: SurfaceTool, p: Vector3, tam: float, rng: RandomNumberG
 		_tri_doble(st, [p, punta, medio - lado], c * 0.9)
 
 
-static func _flor(st: SurfaceTool, p: Vector3, tam: float, color: Color, rng: RandomNumberGenerator) -> void:
+static func _flor(st: Malla, p: Vector3, tam: float, color: Color, rng: RandomNumberGenerator) -> void:
 	var petalos := 5
 	var giro := rng.randf() * TAU
 	for k in petalos:
@@ -233,7 +258,7 @@ static func _flor(st: SurfaceTool, p: Vector3, tam: float, color: Color, rng: Ra
 	_agregar(st, "esf", _xf(p + Vector3(0, 0.03, 0), Vector3.ONE * tam * 0.3, 0.0), Color(1.0, 0.9, 0.3), rng)
 
 
-static func _pasto(st: SurfaceTool, p: Vector3, rng: RandomNumberGenerator) -> void:
+static func _pasto(st: Malla, p: Vector3, rng: RandomNumberGenerator) -> void:
 	var col: Color = _de(HELECHOS, rng)
 	for k in 5:
 		var off := Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
@@ -299,16 +324,29 @@ static func _punto_seco(za: float, zb: float, zc: float, x_min: float, x_max: fl
 
 # ------------------------------------------------------------- Mallas juntas
 
-static func _st() -> SurfaceTool:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	return st
+## Malla en construcción: los vértices se juntan en arrays empaquetados y se
+## arma la malla de una sola vez (mucho más rápido que SurfaceTool vértice por
+## vértice, que en el navegador hacía pegar un tirón con cada rama nueva).
+class Malla:
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var col := PackedColorArray()
 
 
-static func _cerrar(nodo: Node3D, st: SurfaceTool, mat: Material) -> void:
-	var mesh := st.commit()
-	if mesh.get_surface_count() == 0:
+static func _st() -> Malla:
+	return Malla.new()
+
+
+static func _cerrar(nodo: Node3D, st: Malla, mat: Material) -> void:
+	if st.v.is_empty():
 		return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = st.v
+	arr[Mesh.ARRAY_TEX_UV] = st.uv
+	arr[Mesh.ARRAY_COLOR] = st.col
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
@@ -342,29 +380,51 @@ static func _forma(nombre: String) -> Array:
 
 
 ## Agrega una forma transformada, con el color variando un poco en cada cara.
-static func _agregar(st: SurfaceTool, nombre: String, xf: Transform3D, color: Color, rng: RandomNumberGenerator) -> void:
-	var arr := _forma(nombre)
-	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
-	var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
-	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
-	var cara := color
-	for n in idx.size():
-		if n % 3 == 0:
-			cara = color * rng.randf_range(0.82, 1.12)
-			cara.a = 1.0
-		st.set_color(cara)
-		st.set_uv(uv[idx[n]])
-		st.add_vertex(xf * v[idx[n]])
+static func _agregar(st: Malla, nombre: String, xf: Transform3D, color: Color, rng: RandomNumberGenerator) -> void:
+	var forma := _expandida(nombre)
+	var v: PackedVector3Array = forma[0]
+	st.v.append_array(xf * v)
+	st.uv.append_array(forma[1])
+	var n := st.col.size()
+	st.col.resize(n + v.size())
+	for k in v.size() / 3:
+		var cara := color * rng.randf_range(0.82, 1.12)
+		cara.a = 1.0
+		st.col[n] = cara
+		st.col[n + 1] = cara
+		st.col[n + 2] = cara
+		n += 3
 
 
-static func _tri(st: SurfaceTool, p: Array, color: Color) -> void:
+static var _expandidas := {}
+
+
+## La forma base con los vértices ya repetidos en el orden de los triángulos
+## (sin índices), para agregarla entera de un saque.
+static func _expandida(nombre: String) -> Array:
+	if not _expandidas.has(nombre):
+		var arr := _forma(nombre)
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var ev := PackedVector3Array()
+		var euv := PackedVector2Array()
+		for i in idx:
+			ev.append(v[i])
+			euv.append(uv[i])
+		_expandidas[nombre] = [ev, euv]
+	return _expandidas[nombre]
+
+
+static func _tri(st: Malla, p: Array, color: Color) -> void:
 	color.a = 1.0
 	for k in 3:
-		st.set_color(color)
-		st.set_uv(Vector2(p[k].x, p[k].z))
-		st.add_vertex(p[k])
+		var q: Vector3 = p[k]
+		st.col.append(color)
+		st.uv.append(Vector2(q.x, q.z))
+		st.v.append(q)
 
 
-static func _tri_doble(st: SurfaceTool, p: Array, color: Color) -> void:
+static func _tri_doble(st: Malla, p: Array, color: Color) -> void:
 	_tri(st, p, color)
 	_tri(st, [p[0], p[2], p[1]], color)
