@@ -23,7 +23,7 @@ const MANO := 0.07  # muñeca → centro de la mano (donde agarra)
 # Aunque la mano quede lejos, el codo nunca se estira del todo: el brazo se
 # alarga como goma pero siempre se le ve la quebradita (es de dibujito).
 const DOBLEZ_MIN := 0.94
-const DOBLEZ_FLOJO := 0.9  # brazo suelto colgando: apenas doblado
+const DOBLEZ_FLOJO := 0.8  # brazo suelto colgando: codo doblado, que se note
 # Hacia dónde sale el codo (en el espacio de Momo, para el brazo derecho):
 # hacia afuera y para atrás, como en la versión B.
 const CODO_HACIA := Vector3(0.8, 0.1, 0.65)
@@ -98,13 +98,13 @@ func _build() -> void:
 	# Brazos larguísimos y articulados. El hombro es una bola de pelo pegada al
 	# torso, así el brazo no queda flotando al costado.
 	for sh in [SHOULDER_L, SHOULDER_R]:
-		PS1.add_mesh(self, PS1.sphere(0.068), fur, Vector3(sh.x * 0.93, sh.y, 0.0))
+		PS1.add_mesh(self, PS1.sphere(0.085), fur, Vector3(sh.x * 0.95, sh.y + 0.015, 0.0))
 	arm_l = _make_segment(0.052, 0.040, fur)
 	arm_r = _make_segment(0.052, 0.040, fur)
 	forearm_l = _make_segment(0.040, 0.030, fur)
 	forearm_r = _make_segment(0.040, 0.030, fur)
-	elbow_l = PS1.add_mesh(self, PS1.sphere(0.045), fur)
-	elbow_r = PS1.add_mesh(self, PS1.sphere(0.045), fur)
+	elbow_l = PS1.add_mesh(self, PS1.sphere(0.055), fur)
+	elbow_r = PS1.add_mesh(self, PS1.sphere(0.055), fur)
 	hand_l = _make_hand(white, -1.0)
 	hand_r = _make_hand(white, 1.0)
 
