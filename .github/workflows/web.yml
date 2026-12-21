@@ -1,0 +1,73 @@
+# Exporta el juego a Web y lo publica en GitHub Pages cada vez que se sube algo a main.
+name: Publicar en la web
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  exportar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Traer Godot y la plantilla web (guardados entre corridas)
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-web-nothreads
+
+      - name: Descargar Godot
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p ~/godot/templates
+          cd ~/godot
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && rm godot.zip
+          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+          curl -fsSL -o tpl.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -jq tpl.tpz templates/version.txt templates/web_nothreads_release.zip -d templates
+          rm tpl.tpz
+
+      - name: Preparar Godot
+        run: |
+          ver=$(cat ~/godot/templates/version.txt)
+          mkdir -p ~/.local/share/godot/export_templates/$ver
+          cp ~/godot/templates/* ~/.local/share/godot/export_templates/$ver/
+          sudo ln -sf ~/godot/godot /usr/local/bin/godot
+
+      - name: Exportar a Web
+        run: |
+          mkdir -p "$RUNNER_TEMP/sitio"
+          godot --headless --import --path .
+          godot --headless --path . --export-release Web "$RUNNER_TEMP/sitio/index.html"
+          test -f "$RUNNER_TEMP/sitio/index.wasm"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/sitio
+
+  publicar:
+    needs: exportar
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

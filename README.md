@@ -1,5 +1,11 @@
 # Momo el Gibón 🐒🍌
 
+## 🌐 Jugar en el navegador
+
+**[Jugar Momo el Gibón](https://eliuanin.github.io/momo-el-gibon/)** (en computadora, con teclado). Hacé clic en el juego para que arranque el sonido.
+
+Se publica solo: cada vez que se sube algo a `main`, GitHub lo exporta a Web y actualiza la página (`.github/workflows/web.yml`).
+
 ## ⬇️ Descargar y jugar (Windows)
 
 **[Descargar Momo-el-Gibon.zip](https://github.com/eliuanin/momo-el-gibon/raw/main/descargar/Momo-el-Gibon.zip)** (37 MB)
