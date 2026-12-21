@@ -440,10 +440,12 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 ## Agarre Largo (evento, v1.4)
 Como una nota larga de los juegos de ritmo. Se anuncia 2 ramas antes ("Se viene... ¡AGARRE LARGO!",
 ícono de barra con dos círculos). En algunas ramas aparece una barra gruesa que va desde la rama hasta
-donde estaban las ramas siguientes, con un puntito por tiempo y el cartel "MANTENÉ 1" o "MANTENÉ 2".
+En vez del círculo, la rama tiene una cápsula estirada hacia el lado de la flecha (→ para la derecha,
+← para la izquierda), más larga si son 2 tiempos, con un puntito por tiempo y el cartel "MANTENÉ 1" o
+"MANTENÉ 2". El anillo que se acerca también es estirado (v1.5): se ve desde antes de apretar.
 - Apretás la flecha en el tiempo, como siempre, y la mantenés 1 o 2 tiempos enteros.
-- Momo se balancea fuerte (con 2 tiempos va y vuelve tomando impulso) y un anillo al final de la barra
-  se cierra en el tiempo de soltar ("¡SOLTÁ!").
+- Momo se balancea fuerte (con 2 tiempos va y vuelve tomando impulso) y la barra se va vaciando hacia
+  la rama; cuando se termina, es el tiempo de soltar ("¡SOLTÁ!").
 - Soltás en el tiempo: Momo pega un mortal por arriba de las ramas caídas al río y agarra la siguiente,
   que cae en el tiempo de siempre (cada rama hundida cuenta como un tiempo, el ritmo no se corta).
 - Soltar un poco antes (hasta medio tiempo) o un poco tarde: llega igual, pero se corta la racha (como un "casi").

@@ -9,7 +9,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Subila (por ejemplo a "1.1") cada vez que se publique algo nuevo.
-const VERSION := "1.4"
+const VERSION := "1.5"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -2618,8 +2618,11 @@ func _dibujar_hud() -> void:
 	var color := Color(0.45, 0.8, 1.0) if tecla < 0 else Color(1.0, 0.6, 0.2)
 	var r := clampf(t / duracion, 0.0, 1.0)
 	var radio_objetivo := 5.0
-	hud.draw_arc(centro, radio_objetivo, 0.0, TAU, 16, Color.WHITE, 1.0)
-	hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r), 0.0, TAU, 20, color, 2.0)
+	if prox.largo > 0:
+		_dibujar_nota_larga(centro, tecla, color, prox.largo)
+	else:
+		hud.draw_arc(centro, radio_objetivo, 0.0, TAU, 16, Color.WHITE, 1.0)
+		hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r), 0.0, TAU, 20, color, 2.0)
 	# Ícono de la tecla al costado de la rama, apuntando hacia la tecla.
 	var ic := centro + Vector2(14.0 * prox.lado, -12.0)
 	var s := 4.0
@@ -2787,68 +2790,91 @@ func _cerca_de_largo(j: int) -> bool:
 	return false
 
 
-## Nota larga en pantalla: una barra gruesa desde la rama larga hasta donde estaban las
-## ramas hundidas (con un puntito por cada tiempo) y un anillo al final que se cierra
-## en el tiempo de soltar.
-func _dibujar_largos() -> void:
-	var fuente := ThemeDB.fallback_font
-	var desde := actual - (agarres_total - largo_agarre) if sosteniendo else actual + 1
-	for i in range(maxi(desde, 0), mini(actual + 5, ramas.size())):
-		var r: Dictionary = ramas[i]
-		if r.largo <= 0 or i + r.largo >= ramas.size():
-			continue
-		var k: int = r.largo
-		var pts: Array[Vector2] = []
-		var atras := false
-		for h in k + 1:
-			var pos: Vector3 = ramas[i + h].pos
-			if cam.is_position_behind(pos):
-				atras = true
-				break
-			pts.append(cam.unproject_position(pos))
-		if atras:
-			continue
-		var tecla: int = -r.lado if controles_invertidos() else r.lado
-		var color := Color(0.45, 0.8, 1.0) if tecla < 0 else Color(1.0, 0.6, 0.2)
-		var cerca := i == actual + 1 or (sosteniendo and i == actual - (agarres_total - largo_agarre))
-		var alfa := 1.0 if cerca or (sosteniendo and i <= actual) else 0.55
-		# Cuánto de la nota ya se sostuvo (0..1).
-		var hecho := 0.0
-		var u := 0.0
-		if sosteniendo and i == actual - (agarres_total - largo_agarre):
-			u = float(agarres_total - largo_agarre) + clampf(t / duracion, 0.0, 1.0)
-			hecho = u / k
-		for h in k:
-			hud.draw_line(pts[h], pts[h + 1], Color(0.02, 0.02, 0.08, 0.8 * alfa), 11.0)
-		for h in k:
-			hud.draw_line(pts[h], pts[h + 1], Color(color, 0.55 * alfa), 7.0)
-			# Lo que ya se sostuvo se pinta lleno y brillante.
-			var f := clampf(hecho * k - h, 0.0, 1.0)
-			if f > 0.0:
-				hud.draw_line(pts[h], pts[h].lerp(pts[h + 1], f), Color(1.0, 1.0, 0.85, alfa), 5.0)
-		for h in range(1, k + 1):
-			hud.draw_circle(pts[h], 3.0, Color(color, alfa))
-		var fin := pts[k]
-		if sosteniendo and hecho > 0.0:
-			# Anillo de soltar: se cierra justo en el tiempo.
-			var resta := clampf((float(k) - u) / float(k), 0.0, 1.0)
-			hud.draw_arc(fin, 5.0, 0.0, TAU, 16, Color.WHITE, 1.0)
-			hud.draw_arc(fin, lerpf(5.0, 30.0, resta), 0.0, TAU, 20, color, 2.5)
-			var ultimo_tiempo := float(k) - u < 1.0
-			var txt := "¡SOLTÁ!" if ultimo_tiempo else "MANTENÉ"
-			var tc := Color(1.0, 1.0, 0.6) if ultimo_tiempo else Color(0.85, 1.0, 0.95)
-			var tp := fin + Vector2(-20.0, -14.0)
-			hud.draw_string_outline(fuente, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
-			hud.draw_string(fuente, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, tc)
-		else:
-			hud.draw_arc(fin, 6.0, 0.0, TAU, 16, Color(color, alfa), 2.0)
-		if i == actual + 1:
-			# Arriba de la rama larga: cuántos tiempos hay que sostener.
-			var et := "MANTENÉ %d" % k
-			var ep := pts[0] + Vector2(-22.0, -20.0)
-			hud.draw_string_outline(fuente, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
-			hud.draw_string(fuente, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 1.0, 0.95))
+## Nota larga en pantalla (como las notas largas de los juegos de guitarra): en vez de
+## un círculo es una cápsula estirada hacia el lado de la flecha (derecha → para la
+## derecha, izquierda ← para la izquierda), más larga si son 2 tiempos, con un puntito
+## por tiempo. El anillo que se acerca también es estirado, así se ve desde antes de
+## apretar que hay que mantener. Sosteniendo, la barra se va vaciando hacia la rama y
+## cuando se termina, ¡SOLTÁ!
+const LARGO_PX_TIEMPO := 24.0  # largo de la cápsula por cada tiempo
 
+
+func _dibujar_largos() -> void:
+	# Las que vienen más adelante (no la próxima): cápsula chica, para verlas venir.
+	for i in range(actual + 2, mini(actual + 5, ramas.size())):
+		var r: Dictionary = ramas[i]
+		if r.largo <= 0 or cam.is_position_behind(r.pos):
+			continue
+		var c := cam.unproject_position(r.pos)
+		var tecla: int = -r.lado if controles_invertidos() else r.lado
+		var col := Color(0.45, 0.8, 1.0) if tecla < 0 else Color(1.0, 0.6, 0.2)
+		_capsula(c, float(tecla), LARGO_PX_TIEMPO * 0.6 * r.largo, 4.0, Color(col, 0.45), true)
+		_capsula(c, float(tecla), LARGO_PX_TIEMPO * 0.6 * r.largo, 4.0, Color(col, 0.8), false, 1.0)
+	if not sosteniendo:
+		return
+	# Sosteniendo: la nota está pegada a la rama de la que cuelga.
+	if cam.is_position_behind(largo_ancla):
+		return
+	var centro := cam.unproject_position(largo_ancla)
+	var tecla2: int = -largo_lado if controles_invertidos() else largo_lado
+	var color := Color(0.45, 0.8, 1.0) if tecla2 < 0 else Color(1.0, 0.6, 0.2)
+	var u := float(agarres_total - largo_agarre) + clampf(t / duracion, 0.0, 1.0)
+	var resta := clampf(1.0 - u / float(largo_k), 0.0, 1.0)
+	var largo := LARGO_PX_TIEMPO * largo_k
+	var late := 0.5 + 0.5 * cos(u * TAU)  # late con cada tiempo
+	# Lo que falta sostener: la barra se vacía hacia la rama.
+	_capsula(centro, float(tecla2), largo * resta, 6.0 + 1.5 * late, Color(1.0, 1.0, 0.85, 0.9), true)
+	_capsula(centro, float(tecla2), largo, 6.0, Color(color, 0.9), false, 1.5)
+	for h in range(1, largo_k):
+		var tp := centro + Vector2(tecla2 * LARGO_PX_TIEMPO * h, 0)
+		hud.draw_circle(tp, 2.0, Color(color, 0.9))
+	hud.draw_circle(centro, 4.0, Color.WHITE)
+	var fuente := ThemeDB.fallback_font
+	var ultimo := float(largo_k) - u < 1.0
+	var txt := "¡SOLTÁ!" if ultimo else "MANTENÉ"
+	var tc := Color(1.0, 1.0, 0.6) if ultimo else Color(0.85, 1.0, 0.95)
+	var tpos := centro + Vector2(-20.0, -16.0)
+	hud.draw_string_outline(fuente, tpos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
+	hud.draw_string(fuente, tpos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, tc)
+
+
+## La próxima rama es un agarre largo: cápsula estirada como objetivo y anillo estirado
+## que se cierra sobre ella en el tiempo de apretar.
+func _dibujar_nota_larga(centro: Vector2, tecla: int, color: Color, k: int) -> void:
+	var r := clampf(t / duracion, 0.0, 1.0)
+	var largo := LARGO_PX_TIEMPO * k
+	# Objetivo: la cápsula rellena, con un puntito por tiempo y la punta marcada.
+	_capsula(centro, float(tecla), largo, 6.0, Color(0.02, 0.02, 0.08, 0.6), true)
+	_capsula(centro, float(tecla), largo, 4.5, Color(color, 0.75), true)
+	for h in range(1, k + 1):
+		hud.draw_circle(centro + Vector2(tecla * LARGO_PX_TIEMPO * h, 0), 2.0, Color(1.0, 1.0, 0.9))
+	hud.draw_circle(centro, 3.0, Color.WHITE)
+	# Anillo que se acerca: también estirado.
+	_capsula(centro, float(tecla), largo, lerpf(28.0, 6.0, r), color, false, 2.0)
+	var fuente := ThemeDB.fallback_font
+	var et := "MANTENÉ %d" % k
+	var ep := centro + Vector2(-24.0 + tecla * largo * 0.5, -20.0)
+	hud.draw_string_outline(fuente, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
+	hud.draw_string(fuente, ep, et, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.85, 1.0, 0.95))
+
+
+## Cápsula horizontal (rectángulo con puntas redondas) desde `c` hacia el lado `dir`
+## (-1 izquierda, 1 derecha), de largo `largo` y radio `radio`. Rellena o solo el borde.
+func _capsula(c: Vector2, dir: float, largo: float, radio: float, color: Color, relleno: bool, ancho := 1.0) -> void:
+	var a := c
+	var b := c + Vector2(dir * largo, 0)
+	var izq := a if a.x <= b.x else b
+	var der := b if a.x <= b.x else a
+	if relleno:
+		hud.draw_rect(Rect2(izq.x, izq.y - radio, der.x - izq.x, radio * 2.0), color)
+		hud.draw_circle(izq, radio, color)
+		hud.draw_circle(der, radio, color)
+		return
+	hud.draw_arc(izq, radio, PI * 0.5, PI * 1.5, 12, color, ancho)
+	hud.draw_arc(der, radio, -PI * 0.5, PI * 0.5, 12, color, ancho)
+	if der.x > izq.x:
+		hud.draw_line(izq + Vector2(0, -radio), der + Vector2(0, -radio), color, ancho)
+		hud.draw_line(izq + Vector2(0, radio), der + Vector2(0, radio), color, ancho)
 
 # ---------------------------------------------------------------- Prueba automática
 
