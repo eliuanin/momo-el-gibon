@@ -418,3 +418,9 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 - Ahora el cambio de ritmo de la estampida (y del viento) se hace justo en el agarre, y los
   bichos se planean sabiendo en qué agarre cambia. Prueba: 6 partidas con estampida,
   0 cachetazos fuera del clap (antes 4).
+
+## Tambores más seguido (21/12)
+
+- Ritmo de Tambores sale igual que los demás: con el viento apagado, estampida, tambores,
+  tormenta y apagón 25 % cada uno (antes los tambores ~17 %). Con el viento prendido:
+  22,5 % cada uno y viento 10 %.

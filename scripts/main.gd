@@ -8,7 +8,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Subila (por ejemplo a "1.1") cada vez que se publique algo nuevo.
-const VERSION := "1.1"
+const VERSION := "1.2"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -900,19 +900,19 @@ func _revisar_eventos() -> void:
 		cartel_invertido_t = 2.8
 		musica.efecto("rafaga", 0.6, 0.0)
 	if evento == Evento.NINGUNO and estampida_desde < 0 and tambores_desde < 0 and distancia >= proximo_evento_m:
-		# Chances: tormenta, apagón y estampida 25 % cada uno, tambores 15 %, viento 10 %.
-		# Con el viento apagado se sortea solo entre los demás (mismas proporciones).
+		# Chances: estampida, tambores, tormenta y apagón 22,5 % cada uno, viento 10 %.
+		# Con el viento apagado se sortea solo entre los demás: 25 % cada uno.
 		var tirada := rng.randf() * (1.0 if VIENTO_ACTIVO else 0.9)
-		if tirada < 0.25:
+		if tirada < 0.225:
 			_anunciar_estampida()
 			return
 		if tirada >= 0.9:
 			_empezar_viento()
 			return
-		if tirada >= 0.75:
+		if tirada < 0.45:
 			_anunciar_tambores()
 			return
-		evento = Evento.TORMENTA if tirada < 0.5 else Evento.APAGON
+		evento = Evento.TORMENTA if tirada < 0.675 else Evento.APAGON
 		evento_visual = evento
 		evento_fin = agarres_total + EVENTO_RAMAS
 		if evento == Evento.TORMENTA:
