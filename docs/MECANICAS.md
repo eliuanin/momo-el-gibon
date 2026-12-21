@@ -453,4 +453,4 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
 - Soltar mucho antes, o no soltar: Momo se cae.
 - No hay bichos ni cocodrilo cerca de un agarre largo.
 - Chances de los eventos: tambores 25 %; estampida, agarre largo, tormenta y apagón 18,75 % cada uno.
-  Por ahora (PRIMER_EVENTO_LARGO) el primer evento de cada partida es siempre el Agarre Largo, para probarlo.
+  Sale al azar como los demás (v1.5.2). Con PRIMER_EVENTO_LARGO = true el primer evento es siempre este, para probarlo.

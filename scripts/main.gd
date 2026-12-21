@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.5.1"
+const VERSION := "1.5.2"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -82,7 +82,7 @@ const BRILLO_DURACION := 0.15
 # larga) y soltarla justo en el tiempo. Momo toma impulso, suelta y vuela por arriba de
 # las ramas que se cayeron al río, hasta la rama siguiente. Todo sigue al pulso: cada
 # rama hundida es un tiempo, así el agarre que viene después cae a tiempo.
-const PRIMER_EVENTO_LARGO := true  # para probarlo: el primer evento de cada partida es este
+const PRIMER_EVENTO_LARGO := false  # true: el primer evento de cada partida es este (para probarlo)
 const LARGO_AVISO := 2
 const LARGO_PRIMERA := 7  # ramas desde el aviso hasta el primer agarre largo
 const LARGO_RAMAS := 18  # hasta dónde puede haber agarres largos (contando desde el aviso)
