@@ -227,7 +227,7 @@ var sfx: Sfx
 var musica: Musica
 var compas := 0.0  # pulso de la música en que arrancó el balanceo actual
 var pulso := 0.0  # pulso de la música (los enteros son los agarres)
-var luciernagas: Array[Node3D] = []
+var luciernagas: Array[Node3D] = []  # un MultiMesh de luciérnagas por tramo
 var _luciernagas_visibles := true
 
 var hud: Control
@@ -1520,10 +1520,13 @@ func _actualizar_escenario(_delta: float) -> void:
 	if estado == Estado.BALANCEO and racha >= RACHA_MEDIA:
 		var golpes := 2.0 if bpm < Musica.BPM_DOBLE_TIEMPO else 1.0
 		latido = 1.0 + 0.9 * exp(-fposmod(pulso * golpes, 1.0) * 6.0)
-	for b in luciernagas:
-		b.scale = Vector3.ONE * latido
-		var base: Vector3 = b.get_meta("base")
-		b.position = base + Vector3(sin(s * 0.7 + base.x) * 0.3, sin(s * 1.3 + base.z) * 0.2, 0)
+	var escala := Basis.from_scale(Vector3.ONE * latido)
+	for enjambre: MultiMeshInstance3D in luciernagas:
+		var mm := enjambre.multimesh
+		var bases: PackedVector3Array = enjambre.get_meta("bases")
+		for k in bases.size():
+			var base := bases[k]
+			mm.set_instance_transform(k, Transform3D(escala, base + Vector3(sin(s * 0.7 + base.x) * 0.3, sin(s * 1.3 + base.z) * 0.2, 0)))
 
 
 # ---------------------------------------------------------------- Bichos y cachetazos

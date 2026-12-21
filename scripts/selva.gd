@@ -62,12 +62,24 @@ static func altura(x: float, z: float) -> float:
 static func construir_tramo(nodo: Node3D, z0: float, z1: float, rama: Vector3, lado: int, rng: RandomNumberGenerator, mats: Dictionary, en_partes := false) -> Array[Node3D]:
 	var luciernagas: Array[Node3D] = []
 	var zc := nodo.position.z  # el nodo está en z = rama.z; todo se arma en local
-	# Luciérnagas.
+	# Luciérnagas: las 5 del tramo van juntas en un MultiMesh (un solo dibujo
+	# en vez de 5); main.gd las mueve con set_instance_transform.
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = PS1.box(Vector3(0.05, 0.05, 0.05))
+	mm.instance_count = 5
+	var bases := PackedVector3Array()
 	for k in 5:
-		var b := PS1.add_mesh(nodo, PS1.box(Vector3(0.05, 0.05, 0.05)), mats.bicho,
-			Vector3(rng.randf_range(-6, 6), rng.randf_range(0.6, 5.0), rng.randf_range(z1 - zc, z0 - zc)))
-		b.set_meta("base", b.position)
-		luciernagas.append(b)
+		var base := Vector3(rng.randf_range(-6, 6), rng.randf_range(0.6, 5.0), rng.randf_range(z1 - zc, z0 - zc))
+		bases.append(base)
+		mm.set_instance_transform(k, Transform3D(Basis.IDENTITY, base))
+	var enjambre := MultiMeshInstance3D.new()
+	enjambre.multimesh = mm
+	enjambre.material_override = mats.bicho
+	enjambre.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	enjambre.set_meta("bases", bases)
+	nodo.add_child(enjambre)
+	luciernagas.append(enjambre)
 	_vegetacion(nodo, z0, z1, rama, lado, rng, en_partes)
 	return luciernagas
 
