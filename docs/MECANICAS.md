@@ -380,8 +380,16 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   esmeralda pixelada con el número adentro, borde negro y un destello que titila.
 - Abajo del menú titila "APRETÁ T PARA ABRIR LA TIENDA". **T** (o **Y** en el joystick)
   abre la tienda solo desde el menú principal; T o Esc la cierran.
-- La tienda por ahora es un **panel provisorio** (Sombreros / Skins, "¡Próximamente!")
-  hasta tener el diseño final.
+- **Tienda (22/12, v1.11):** pestañas Skins y Sombreros, una grilla con el precio de cada
+  cosa y, a la izquierda, Momo girando con lo elegido puesto antes de comprarlo.
+  - Skins: clásico (gratis), pelado (solo la cabeza), dorado y calzones (sin pelo, con
+    calzoncillos blancos). Sombreros: banana (gratis), manzana, sandía, uvas, mandarinas
+    y pirata. Cualquier sombrero va con cualquier skin.
+  - **Todo sale 200 esmeraldas por ahora**; el precio de cada cosa está en `CATALOGO`,
+    arriba de `scripts/tienda.gd`.
+  - Flechas eligen, Q / E cambian de pestaña, Enter compra o pone. También se puede tocar
+    con el mouse. Al comprar algo queda puesto, y se guarda en `user://save.cfg`.
+  - Son solo estética: no cambian las reglas. Al perder vuela el sombrero que lleve.
 
 ## Bichos al compás (21/12)
 
@@ -509,3 +517,12 @@ Momo parecía que trepaba: iba derecho, casi sin bajar y con las dos manos siemp
 - Dos ramas del mismo lado: la misma mano suelta al final y vuela a la próxima; la otra cuelga y se hamaca.
 - Es solo la animación: el ritmo, las ventanas para tocar y los puntos no cambian.
 - Se ajusta con `BAJADA`, las `HAMACA_*` y `BRAZO_SUELTO`, arriba de `main.gd`.
+
+## Celular (v1.12)
+Es el mismo juego y el mismo código que en la compu: `scripts/tactil.gd` convierte los toques en las mismas acciones que las teclas.
+- La pantalla se parte en cuatro: **arriba** izquierda / derecha agarra la rama, **abajo** izquierda / derecha cachetea. Las franjas negras de los costados también cuentan.
+- Agarre Largo: se deja el dedo apoyado y se levanta en ¡SOLTÁ! Con el viento al revés, los toques también van al revés.
+- Pausa: botón arriba al centro. Se sigue con un toque; en un Agarre Largo hay que volver a apoyar el dedo de ese lado.
+- Tienda, ranking y el tag tienen botones para tocar. En el tag, dejar apoyada una flecha va pasando las letras.
+- En las primeras ramas se muestra para qué sirve cada zona, y los bichos llevan una flecha para abajo en vez de A / D.
+- Se activa solo en un celular o con el primer toque; al usar una tecla vuelven los carteles de teclado.

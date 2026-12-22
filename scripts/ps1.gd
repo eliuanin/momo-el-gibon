@@ -42,12 +42,29 @@ static func texture(kind: String) -> ImageTexture:
 					v = 0.7 + 0.3 * sin(x * 0.8 + y * 0.4) * (0.5 + rng.randf() * 0.5)
 				"pelo":
 					v = 0.8 + rng.randf() * 0.2 - (0.15 if (x + y) % 5 == 0 else 0.0)
+				"sandia":  # rayas verticales con el borde en zigzag
+					var borde := (y / 2) % 2
+					v = 0.42 if x % 8 >= 4 + borde and x % 8 <= 6 + borde else 0.95 + rng.randf() * 0.05
+				"cascara":  # poritos de cítrico
+					v = 0.95 if rng.randf() > 0.15 else 0.8
 				_:
 					v = 1.0
 			img.set_pixel(x, y, Color(v, v, v))
 	var t := ImageTexture.create_from_image(img)
 	_tex_cache[kind] = t
 	return t
+
+
+## Textura de 16×16 dibujada a mano: una fila de texto por línea, "#" = blanco y
+## cualquier otra cosa = `fondo`.
+static func textura_dibujo(clave: String, filas: PackedStringArray, fondo: Color) -> ImageTexture:
+	if not _tex_cache.has(clave):
+		var img := Image.create(16, 16, false, Image.FORMAT_RGB8)
+		for y in 16:
+			for x in 16:
+				img.set_pixel(x, y, Color(0.95, 0.93, 0.86) if filas[y][x] == "#" else fondo)
+		_tex_cache[clave] = ImageTexture.create_from_image(img)
+	return _tex_cache[clave]
 
 
 ## Manchas de sombra de las copas (blanco = sombra). Se repite sin que se note el borde.
@@ -97,6 +114,34 @@ static func cylinder(radius: float, height: float, segments := 5, top_radius := 
 	c.radial_segments = segments
 	c.rings = 0
 	return c
+
+
+## Sólido de revolución: gira un perfil de puntos (radio, altura), de abajo hacia arriba.
+static func torneado(perfil: PackedVector2Array, segmentos := 8) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in perfil.size() - 1:
+		for i in segmentos:
+			for q: Vector2i in [Vector2i(1, 1), Vector2i(0, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 0)]:
+				var p := perfil[k + q.y]
+				var u := float(i + q.x) / segmentos
+				st.set_uv(Vector2(u, float(k + q.y) / (perfil.size() - 1)))
+				st.add_vertex(Vector3(p.x * cos(u * TAU), p.y, p.x * sin(u * TAU)))
+	return st.commit()
+
+
+## Lámina entre dos bordes de igual cantidad de puntos; se ve de los dos lados.
+static func lamina(abajo: PackedVector3Array, arriba: PackedVector3Array) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in abajo.size() - 1:
+		var a := abajo[i]
+		var b := abajo[i + 1]
+		var c := arriba[i + 1]
+		var d := arriba[i]
+		for v: Vector3 in [a, c, b, a, d, c, a, b, c, a, c, d]:
+			st.add_vertex(v)
+	return st.commit()
 
 
 ## Crea un MeshInstance3D listo, lo agrega a parent y lo devuelve.

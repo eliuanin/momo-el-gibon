@@ -91,6 +91,8 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return  # los toques los maneja tactil.gd
 	if not pausado:
 		if _es_tecla_pausa(event) and juego.se_puede_pausar():
 			pausar()
@@ -160,9 +162,10 @@ func _dibujar() -> void:
 	var lineas: Array = [["PAUSA", 22, amarillo, 100.0]]
 	if _sosteniendo():
 		var flecha := "izquierda" if juego.tecla_largo == "mano_izq" else "derecha"
-		lineas.append(["Apretá y mantené la flecha %s para seguir" % flecha, 9, Color.WHITE, 130.0])
+		var que := "Apoyá y mantené el dedo arriba a la %s" if juego.tactil.activo else "Apretá y mantené la flecha %s para seguir"
+		lineas.append([que % flecha, 9, Color.WHITE, 130.0])
 	else:
-		lineas.append(["Esc, Enter o una flecha: seguir", 9, Color.WHITE, 130.0])
+		lineas.append(["Tocá la pantalla para seguir" if juego.tactil.activo else "Esc, Enter o una flecha: seguir", 9, Color.WHITE, 130.0])
 	for l in lineas:
 		var txt: String = l[0]
 		var tam: int = l[1]
