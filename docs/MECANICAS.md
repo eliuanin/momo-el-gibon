@@ -183,6 +183,19 @@ Cada `CICLO_DIA_M` (500 m) da una vuelta: noche hasta ~110 m, amanecer, día de 
 330 m, atardecer y de nuevo noche. Cambia la niebla, la luz, el cielo (sol en vez de
 luna, sin estrellas) y de día no hay luciérnagas. Los eventos se mezclan encima.
 
+## Profundidad y luz (v1.10)
+
+- **Selva lejana** (`scripts/fondo.gd`): tres capas de siluetas detrás de los árboles de
+  verdad. La de cerca se corre más de costado y la lejana casi nada. Van del color de la
+  niebla al del cielo, así acompañan la hora del día.
+- **Niebla:** usa el color de `MOMENTOS` tal cual (antes se convertía dos veces y salía casi
+  negra de noche, distinta de las láminas).
+- **Sombra de las hojas:** manchas suaves de luz y sombra sobre la selva (`recibe_sombra` en
+  `ps1.gdshader`). Momo y los bichos no la reciben, para que siempre se vean claros.
+- **Sombra de Momo:** redonda, en el piso o el río; más chica cuanto más cerca del piso.
+- **Rayos:** en manojos, todos con la misma inclinación y con el color de la luz del momento.
+- En la tormenta y el apagón, `luz_directa` baja a 0: no hay rayos ni sombras de hojas.
+
 ## Sonidos de selva en los perfectos y la racha
 
 - Cada PERFECTO suena con un tambor de selva (tipo djembé) en vez de la campanita. Los

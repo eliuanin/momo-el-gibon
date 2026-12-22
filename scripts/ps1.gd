@@ -50,6 +50,29 @@ static func texture(kind: String) -> ImageTexture:
 	return t
 
 
+## Manchas de sombra de las copas (blanco = sombra). Se repite sin que se note el borde.
+static func textura_hojas() -> ImageTexture:
+	if _tex_cache.has("hojas"):
+		return _tex_cache["hojas"]
+	const LADO := 32
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var claros: Array[Vector3] = []  # x, y, radio: por dónde pasa la luz
+	for k in 22:
+		claros.append(Vector3(rng.randf() * LADO, rng.randf() * LADO, rng.randf_range(2.0, 4.5)))
+	var img := Image.create(LADO, LADO, false, Image.FORMAT_L8)
+	for y in LADO:
+		for x in LADO:
+			var luz := 0.0
+			for c in claros:
+				var d := Vector2(absf(x - c.x), absf(y - c.y))
+				d = d.min(Vector2(LADO, LADO) - d)
+				luz = maxf(luz, 1.0 - d.length() / c.z)
+			img.set_pixel(x, y, Color.from_hsv(0, 0, 1.0 - clampf(luz * 1.6, 0.0, 1.0)))
+	_tex_cache["hojas"] = ImageTexture.create_from_image(img)
+	return _tex_cache["hojas"]
+
+
 ## Esfera low-poly (pocas caras para que se vea facetada).
 static func sphere(radius: float, segments := 6, rings := 4) -> SphereMesh:
 	var s := SphereMesh.new()

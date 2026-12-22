@@ -35,7 +35,7 @@ float hash(vec3 p) {
 void fragment() {
 	vec3 d = normalize(dir);
 	float h = clamp(d.y * 2.2, 0.0, 1.0);
-	vec3 col = mix(to_linear(fog_color.rgb), top_color.rgb, h);
+	vec3 col = mix(fog_color.rgb, top_color.rgb, h);
 	// Estrellas en una grilla de direcciones.
 	vec3 cell = floor(d * 140.0);
 	if (hash(cell) > 0.993 && d.y > 0.12) col = mix(col, vec3(0.9), 0.8 * (1.0 - nubes) * (1.0 - dia));

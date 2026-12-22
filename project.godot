@@ -67,3 +67,11 @@ ambient={
 "type": "float",
 "value": 0.5
 }
+luz_directa={
+"type": "float",
+"value": 1.0
+}
+momo_pos={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
