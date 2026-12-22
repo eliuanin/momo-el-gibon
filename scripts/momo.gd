@@ -4,13 +4,39 @@ extends Node3D
 ## Mira hacia -Z (hacia adelante del camino); la cámara lo ve de espaldas.
 ## El origen es el centro del torso. Ficha completa: docs/PERSONAJE_MOMO.md
 
-const FUR := Color(0.30, 0.18, 0.10)
-const FUR_LIGHT := Color(0.55, 0.38, 0.22)
-const WHITE := Color(0.92, 0.90, 0.85)
-const FACE := Color(0.12, 0.08, 0.06)
-const BANANA := Color(0.98, 0.82, 0.20)
-const BANANA_TIP := Color(0.25, 0.20, 0.10)
-const VINE := Color(0.20, 0.55, 0.15)
+# Colores de cada skin. `textura` es la del pelo ("" = piel lisa) y `brillo`, cuánto
+# destellan las caras (metal). `cabeza_pelada` y `calzones` cambian la forma.
+const PIEL := Color(0.90, 0.62, 0.48)
+const PIEL_CLARA := Color(0.98, 0.76, 0.62)
+const PIEL_CARA := Color(0.72, 0.43, 0.33)
+const SKINS := {
+	"clasico": {
+		"pelo": Color(0.30, 0.18, 0.10), "panza": Color(0.55, 0.38, 0.22),
+		"aro": Color(0.92, 0.90, 0.85), "cara": Color(0.12, 0.08, 0.06),
+		"manos": Color(0.92, 0.90, 0.85), "textura": "pelo", "brillo": 0.0,
+		"cabeza_pelada": false, "calzones": false,
+	},
+	"pelado": {
+		"pelo": Color(0.30, 0.18, 0.10), "panza": Color(0.55, 0.38, 0.22),
+		"aro": PIEL_CLARA, "cara": PIEL_CARA,
+		"manos": Color(0.92, 0.90, 0.85), "textura": "pelo", "brillo": 0.0,
+		"cabeza_pelada": true, "calzones": false,
+	},
+	"dorado": {
+		"pelo": Color(0.95, 0.62, 0.08), "panza": Color(1.0, 0.80, 0.28),
+		"aro": Color(1.0, 0.90, 0.55), "cara": Color(0.42, 0.22, 0.03),
+		"manos": Color(1.0, 0.90, 0.55), "textura": "", "brillo": 0.9,
+		"cabeza_pelada": false, "calzones": false,
+	},
+	"calzones": {
+		"pelo": PIEL, "panza": PIEL_CLARA,
+		"aro": PIEL_CLARA, "cara": PIEL_CARA,
+		"manos": PIEL_CLARA, "textura": "", "brillo": 0.0,
+		"cabeza_pelada": true, "calzones": true,
+	},
+}
+const TELA := Color(0.97, 0.97, 1.0)
+const ELASTICO := Color(0.60, 0.66, 0.78)
 
 const SHOULDER_L := Vector3(-0.22, 0.22, 0.0)
 const SHOULDER_R := Vector3(0.22, 0.22, 0.0)
@@ -40,16 +66,45 @@ var head: Node3D
 var helmet: Node3D
 var legs: Node3D
 
+var _partes: Array[Node] = []  # lo que arma _build(), para poder rearmarlo
+var skin := "clasico"
+var sombrero := "banana"
+
 
 func _ready() -> void:
 	_build()
 
 
+## Cambia la skin y el sombrero: desarma el modelo y lo vuelve a armar. No toca lo
+## que le hayan colgado de afuera (las chispas de la racha).
+func vestir(nueva_skin: String, nuevo_sombrero: String) -> void:
+	skin = nueva_skin
+	sombrero = nuevo_sombrero
+	if not is_node_ready():
+		return
+	for parte in _partes:
+		parte.free()
+	_build()
+
+
 func _build() -> void:
-	var fur := PS1.mat(FUR, "pelo", Vector2(2, 2))
-	var fur_light := PS1.mat(FUR_LIGHT, "pelo", Vector2(2, 2))
-	var white := PS1.mat(WHITE)
-	var face := PS1.mat(FACE)
+	var antes := get_children()
+	_armar_modelo()
+	_partes = get_children().filter(func(n: Node) -> bool: return not antes.has(n))
+
+
+func _armar_modelo() -> void:
+	var c: Dictionary = SKINS[skin]
+	var fur := PS1.mat(c.pelo, c.textura, Vector2(2, 2))
+	var fur_light := PS1.mat(c.panza, c.textura, Vector2(2, 2))
+	var white := PS1.mat(c.aro)
+	var face := PS1.mat(c.cara)
+	var ojo := PS1.mat(Color(0.12, 0.08, 0.06))
+	var manos := PS1.mat(c.manos)
+	var piel := PS1.mat(PIEL)
+	piel.set_shader_parameter("brillo", 0.35)  # la pelada lustrada
+	for m: ShaderMaterial in [fur, fur_light, white, manos]:
+		m.set_shader_parameter("brillo", c.brillo)
 	var eye_shine := PS1.mat(Color.WHITE, "", Vector2.ONE, false, true)
 
 	# Torso chico de cría y panza más clara (adelante, -Z).
@@ -60,32 +115,22 @@ func _build() -> void:
 	head = Node3D.new()
 	head.position = Vector3(0, 0.42, 0)
 	add_child(head)
-	PS1.add_mesh(head, PS1.sphere(0.2), fur)
+	PS1.add_mesh(head, PS1.sphere(0.2), piel if c.cabeza_pelada else fur)
+	if c.cabeza_pelada:
+		# Sin pelo se le ven las orejas y los tres pelitos que le quedan.
+		for sx in [-1.0, 1.0]:
+			PS1.add_mesh(head, PS1.sphere(0.055, 6, 4), piel, Vector3(0.205 * sx, -0.01, 0.0), Vector3.ZERO, Vector3(0.6, 1.0, 0.9))
+		for k in 3:
+			PS1.add_mesh(head, PS1.box(Vector3(0.012, 0.07, 0.012)), face, Vector3(0.03 * (k - 1), 0.21, 0.02), Vector3(0, 0, -25.0 * (k - 1)))
 	PS1.add_mesh(head, PS1.sphere(0.17), white, Vector3(0, -0.01, -0.09), Vector3.ZERO, Vector3(1.0, 1.0, 0.6))
 	PS1.add_mesh(head, PS1.sphere(0.13), face, Vector3(0, -0.02, -0.13), Vector3.ZERO, Vector3(1.0, 1.0, 0.5))
 	for sx in [-1.0, 1.0]:
-		PS1.add_mesh(head, PS1.sphere(0.045, 5, 3), face, Vector3(0.05 * sx, 0.02, -0.19))
+		PS1.add_mesh(head, PS1.sphere(0.045, 5, 3), ojo, Vector3(0.05 * sx, 0.02, -0.19))
 		PS1.add_mesh(head, PS1.box(Vector3(0.02, 0.02, 0.01)), eye_shine, Vector3(0.06 * sx, 0.035, -0.235))
 	PS1.add_mesh(head, PS1.box(Vector3(0.06, 0.01, 0.01)), PS1.mat(Color(0.05, 0.03, 0.02)), Vector3(0, -0.08, -0.2))
 
-	# Casco de banana (versión B): banana curva de adelante hacia atrás, atada con liana.
-	helmet = Node3D.new()
+	helmet = Sombreros.crear(sombrero)
 	head.add_child(helmet)
-	var banana := PS1.mat(BANANA)
-	var r := 0.22
-	var segs := 6
-	for i in segs:
-		var t := float(i) / float(segs - 1)  # 0 = frente, 1 = nuca
-		var a := lerpf(-70.0, 70.0, t)
-		var thick := 0.075 * (1.0 - absf(t - 0.5) * 0.8)
-		var p := Vector3(0, r * cos(deg_to_rad(a)), r * sin(deg_to_rad(a)))
-		PS1.add_mesh(helmet, PS1.box(Vector3(thick * 1.3, thick, 0.075)), banana, p, Vector3(a, 0, 0))
-	PS1.add_mesh(helmet, PS1.box(Vector3(0.035, 0.035, 0.04)), PS1.mat(BANANA_TIP), Vector3(0, r * cos(deg_to_rad(-84.0)), r * sin(deg_to_rad(-84.0))), Vector3(-84, 0, 0))
-	PS1.add_mesh(helmet, PS1.box(Vector3(0.025, 0.025, 0.05)), PS1.mat(Color(0.45, 0.4, 0.15)), Vector3(0, r * cos(deg_to_rad(86.0)), r * sin(deg_to_rad(86.0))), Vector3(86, 0, 0))
-	var vine := PS1.mat(VINE)
-	for sx in [-1.0, 1.0]:
-		PS1.add_mesh(helmet, PS1.box(Vector3(0.015, 0.3, 0.02)), vine, Vector3(0.19 * sx, -0.02, 0.0), Vector3(0, 0, 8.0 * sx))
-	PS1.add_mesh(helmet, PS1.box(Vector3(0.36, 0.015, 0.02)), vine, Vector3(0, -0.17, -0.06))
 
 	# Piernas cortas con pies blancos.
 	legs = Node3D.new()
@@ -93,7 +138,16 @@ func _build() -> void:
 	add_child(legs)
 	for sx in [-1.0, 1.0]:
 		PS1.add_mesh(legs, PS1.cylinder(0.05, 0.22), fur, Vector3(0.09 * sx, -0.11, 0))
-		PS1.add_mesh(legs, PS1.box(Vector3(0.08, 0.05, 0.12)), white, Vector3(0.09 * sx, -0.24, -0.02))
+		PS1.add_mesh(legs, PS1.box(Vector3(0.08, 0.05, 0.12)), manos, Vector3(0.09 * sx, -0.24, -0.02))
+
+	if c.calzones:
+		# Calzoncillos blancos: la parte de la cadera va con el torso y las mangas, con
+		# las piernas, así acompañan el pataleo.
+		var tela := PS1.mat(TELA)
+		PS1.add_mesh(self, PS1.cylinder(0.175, 0.17, 10, 0.226), tela, Vector3(0, -0.175, -0.015), Vector3.ZERO, Vector3(1.0, 1.0, 0.95))
+		PS1.add_mesh(self, PS1.cylinder(0.23, 0.035, 10), PS1.mat(ELASTICO), Vector3(0, -0.085, -0.015), Vector3.ZERO, Vector3(1.0, 1.0, 0.95))
+		for sx in [-1.0, 1.0]:
+			PS1.add_mesh(legs, PS1.cylinder(0.088, 0.13, 7, 0.08), tela, Vector3(0.09 * sx, -0.065, 0))
 
 	# Brazos larguísimos y articulados. El hombro es una bola de pelo pegada al
 	# torso, así el brazo no queda flotando al costado.
@@ -105,8 +159,8 @@ func _build() -> void:
 	forearm_r = _make_segment(0.040, 0.030, fur)
 	elbow_l = PS1.add_mesh(self, PS1.sphere(0.055), fur)
 	elbow_r = PS1.add_mesh(self, PS1.sphere(0.055), fur)
-	hand_l = _make_hand(white, -1.0)
-	hand_r = _make_hand(white, 1.0)
+	hand_l = _make_hand(manos, -1.0)
+	hand_r = _make_hand(manos, 1.0)
 
 
 ## Un tramo de brazo: cilindro (que se afina) de largo 1, de 0 a 1 en el eje Y del pivote.

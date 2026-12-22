@@ -62,7 +62,9 @@ Perfecto/Bueno/Fulero en agarres y cachetazos, el resto de los bichos, ramas de 
 project.godot        configuración (320×240, controles, colores de niebla y luz)
 main.tscn            escena principal (vacía: todo se arma en main.gd)
 scripts/main.gd      juego: ritmo, balanceo, mundo, cámara, HUD
-scripts/momo.gd      modelo de Momo
+scripts/momo.gd      modelo de Momo y sus skins
+scripts/sombreros.gd modelos de los sombreros
+scripts/tienda.gd    tienda: precios, compra, guardado y pantalla
 scripts/bicho.gd     bichos: tocón, aviso, salida y reacción al cachetazo
 scripts/ps1.gd       materiales, texturas 16×16 y mallas low-poly
 scripts/sfx.gd       efectos de sonido: los .wav de sonidos/ y los generados por código

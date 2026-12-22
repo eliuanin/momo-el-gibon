@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.10"
+const VERSION := "1.11"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -195,7 +195,7 @@ var cartel_invertido_t := 0.0
 var esmeraldas := 0  # monedas guardadas entre partidas (user://save.cfg)
 var esmeraldas_ganadas := 0  # las que juntó la partida (solo cacheteando bichos)
 var tienda_abierta := false
-var tienda: Control
+var tienda: Tienda
 # Ranking global (scripts/ranking.gd): tag de 3 letras al hacer récord.
 var ranking: Ranking
 var pausa: Pausa  # Esc o perder el foco congelan la partida (v1.7.1)
@@ -294,7 +294,9 @@ func _ready() -> void:
 	pausa = Pausa.new(self)
 	add_child(pausa)
 
+	tienda = Tienda.new(self)
 	momo = Momo.new()
+	momo.vestir(tienda.skin, tienda.sombrero)
 	add_child(momo)
 
 	cam = Camera3D.new()
@@ -327,6 +329,7 @@ func _ready() -> void:
 	_crear_chispas()
 	_precalentar_shaders()
 	_crear_hud()
+	hud.add_child(tienda)
 	_crear_ruedita()
 	_cargar_ajustes()
 	_posar_colgado(0.0)
@@ -408,6 +411,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if tienda_abierta:
 		if event.is_action_pressed("tienda") or (event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE):
 			_abrir_tienda(false)
+		else:
+			tienda.entrada(event)
 		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		if btn_ruedita.visible:
@@ -885,7 +890,7 @@ func _animar_tirado(delta: float) -> void:
 	estrellas_mareo.rotation.y += delta * 5.0
 
 
-## El casco de banana sale volando para su lado, dando vueltas.
+## El casco (o el sombrero que lleve) sale volando para su lado, dando vueltas.
 func _soltar_casco(costado: float) -> void:
 	var pos := momo.helmet.global_transform
 	momo.helmet.get_parent().remove_child(momo.helmet)
@@ -2264,58 +2269,9 @@ func _dibujar_aviso_tienda() -> void:
 
 func _abrir_tienda(abrir: bool) -> void:
 	tienda_abierta = abrir
-	if tienda == null:
-		tienda = Control.new()
-		tienda.set_anchors_preset(Control.PRESET_FULL_RECT)
-		tienda.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tienda.draw.connect(_dibujar_tienda)
-		hud.add_child(tienda)
-	tienda.visible = abrir
+	tienda.abrir(abrir)
 	lbl_centro.visible = not abrir
 	btn_ruedita.visible = not abrir
-	tienda.queue_redraw()
-
-
-## Tienda de skins y sombreros (por ahora vacía: se va llenando más adelante).
-func _dibujar_tienda() -> void:
-	var fuente := ThemeDB.fallback_font
-	var panel := Rect2(Vector2(30, 40), Vector2(260, 176))
-	tienda.draw_rect(Rect2(Vector2.ZERO, Vector2(320, 240)), Color(0, 0, 0, 0.55))
-	tienda.draw_rect(panel.grow(2.0), Color(0.08, 0.04, 0.02))
-	tienda.draw_rect(panel, Color(0.42, 0.25, 0.12))
-	for k in 6:  # tablones
-		var y := panel.position.y + 29.0 * k + 3.0
-		tienda.draw_line(Vector2(panel.position.x, y), Vector2(panel.end.x, y), Color(0.3, 0.17, 0.08), 1.0)
-	var titulo := "TIENDA"
-	var tw := fuente.get_string_size(titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x
-	tienda.draw_string_outline(fuente, Vector2(160 - tw * 0.5, 62), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0.05, 0.02, 0.0))
-	tienda.draw_string(fuente, Vector2(160 - tw * 0.5, 62), titulo, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1.0, 0.86, 0.3))
-	for i in 2:
-		var caja := Rect2(Vector2(42 + 122 * i, 76), Vector2(114, 100))
-		tienda.draw_rect(caja, Color(0.2, 0.11, 0.05))
-		tienda.draw_rect(caja, Color(1.0, 0.86, 0.3, 0.7), false, 1.0)
-		var nombre: String = ["SOMBREROS", "SKINS"][i]
-		var nw := fuente.get_string_size(nombre, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		tienda.draw_string_outline(fuente, Vector2(caja.get_center().x - nw * 0.5, caja.position.y + 16), nombre, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0, 0, 0))
-		tienda.draw_string(fuente, Vector2(caja.get_center().x - nw * 0.5, caja.position.y + 16), nombre, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color.WHITE)
-		var pr := "¡Próximamente!"
-		var pw := fuente.get_string_size(pr, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-		tienda.draw_string(fuente, Vector2(caja.get_center().x - pw * 0.5, caja.get_center().y + 14), pr, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1.0, 0.9, 0.6, 0.8))
-		# Íconito: sombrero o remerita.
-		var ic := caja.get_center() + Vector2(0, -8)
-		if i == 0:
-			tienda.draw_rect(Rect2(ic + Vector2(-14, 4), Vector2(28, 4)), Color(0.9, 0.75, 0.2))
-			tienda.draw_rect(Rect2(ic + Vector2(-8, -8), Vector2(16, 12)), Color(0.9, 0.75, 0.2))
-			tienda.draw_rect(Rect2(ic + Vector2(-8, -1), Vector2(16, 3)), Color(0.7, 0.2, 0.15))
-		else:
-			tienda.draw_colored_polygon(PackedVector2Array([ic + Vector2(-12, -8), ic + Vector2(-5, -10), ic + Vector2(5, -10), ic + Vector2(12, -8), ic + Vector2(14, -2), ic + Vector2(8, -2), ic + Vector2(8, 9), ic + Vector2(-8, 9), ic + Vector2(-8, -2), ic + Vector2(-14, -2)]), Color(0.45, 0.75, 0.95))
-	var tengo := "Tenés %d esmeraldas" % esmeraldas
-	var gw := fuente.get_string_size(tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	tienda.draw_string_outline(fuente, Vector2(160 - gw * 0.5, 192), tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0, 0, 0))
-	tienda.draw_string(fuente, Vector2(160 - gw * 0.5, 192), tengo, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(1.0, 0.86, 0.3))
-	var pie := "T o Esc para volver"
-	var fw := fuente.get_string_size(pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 9).x
-	tienda.draw_string(fuente, Vector2(160 - fw * 0.5, 205), pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 1, 1, 0.8))
 
 
 ## La racha es una banana pixelada que evoluciona:

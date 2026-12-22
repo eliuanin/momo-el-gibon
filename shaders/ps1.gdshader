@@ -33,6 +33,8 @@ uniform float alpha = 1.0;
 // bichos no, para que se vean siempre claros).
 uniform bool recibe_sombra = false;
 uniform sampler2D hojas : filter_linear, repeat_enable, hint_default_black;
+// Más de 0: las caras que miran a la luz destellan (oro, fruta lustrada).
+uniform float brillo = 0.0;
 uniform vec2 snap_res = vec2(320.0, 240.0);
 
 varying vec3 uv_affine;
@@ -89,6 +91,10 @@ void fragment() {
 		vec3 l = normalize((VIEW_MATRIX * vec4(normalize(light_dir), 0.0)).xyz);
 		float diff = max(dot(n, l), 0.0);
 		col *= vec3(ambient) + to_linear(light_color.rgb) * diff * (1.0 - ambient);
+		if (brillo > 0.0) {
+			float destello = pow(max(dot(n, normalize(l - normalize(VERTEX))), 0.0), 12.0);
+			col += (albedo.rgb * 0.5 + 0.3) * destello * brillo;
+		}
 	}
 
 	if (recibe_sombra) {

@@ -380,8 +380,16 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
   esmeralda pixelada con el número adentro, borde negro y un destello que titila.
 - Abajo del menú titila "APRETÁ T PARA ABRIR LA TIENDA". **T** (o **Y** en el joystick)
   abre la tienda solo desde el menú principal; T o Esc la cierran.
-- La tienda por ahora es un **panel provisorio** (Sombreros / Skins, "¡Próximamente!")
-  hasta tener el diseño final.
+- **Tienda (22/12, v1.11):** pestañas Skins y Sombreros, una grilla con el precio de cada
+  cosa y, a la izquierda, Momo girando con lo elegido puesto antes de comprarlo.
+  - Skins: clásico (gratis), pelado (solo la cabeza), dorado y calzones (sin pelo, con
+    calzoncillos blancos). Sombreros: banana (gratis), manzana, sandía, uvas, mandarinas
+    y pirata. Cualquier sombrero va con cualquier skin.
+  - **Todo sale 200 esmeraldas por ahora**; el precio de cada cosa está en `CATALOGO`,
+    arriba de `scripts/tienda.gd`.
+  - Flechas eligen, Q / E cambian de pestaña, Enter compra o pone. También se puede tocar
+    con el mouse. Al comprar algo queda puesto, y se guarda en `user://save.cfg`.
+  - Son solo estética: no cambian las reglas. Al perder vuela el sombrero que lleve.
 
 ## Bichos al compás (21/12)
 
