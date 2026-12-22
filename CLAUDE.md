@@ -17,3 +17,9 @@ godot --headless --import --path .            # chequea que todo cargue
 xvfb-run -a godot --path . --rendering-driver opengl3 --quit-after 1500 -- --autoplay
 ```
 Con `--autoplay` Momo juega solo (siempre PERFECTO) y guarda capturas `captura_N.png` en la carpeta de datos del usuario (`user://`).
+
+## Skills instaladas
+Están en `.claude/skills/` (origen, versión y cambios en `.claude/skills/ORIGEN.md`). Lo que dice este archivo y lo que pide el dueño va antes que cualquier skill.
+- `karpathy-guidelines`: al escribir o revisar código.
+- Superpowers (`brainstorming`, `writing-plans`, `systematic-debugging`, etc.): solo para cambios grandes o errores difíciles. Para ajustes chicos no hacen falta, y gastan tokens. No usar subagentes salvo que el dueño lo pida.
+- `earshot`: efectos de sonido. Si falta el comando `earshot`: `uv tool install "git+https://github.com/Leonxlnx/earshot@613c86743cc912c1dbbbf7a8c54ac472184b5b05"`. Pedirle los sonidos en inglés.
