@@ -453,8 +453,11 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
   la rama; cuando se termina, es el tiempo de soltar ("¡SOLTÁ!").
 - Soltás en el tiempo: Momo pega un mortal por arriba de las ramas caídas al río y agarra la siguiente,
   que cae en el tiempo de siempre (cada rama hundida cuenta como un tiempo, el ritmo no se corta).
-- Soltar un poco antes (hasta medio tiempo) o un poco tarde: llega igual, pero se corta la racha (como un "casi").
+- Soltar a tiempo (hasta 0,22 s antes o después) mantiene la racha y suma uno. Es más generoso que
+  apretar, porque soltar justo cuesta más. El cartel "¡SOLTÁ!" aparece recién cuando ya se puede soltar.
+- Soltar antes de eso (hasta medio tiempo): llega igual, pero se corta la racha (como un "casi").
 - Soltar mucho antes, o no soltar: Momo se cae.
+- Si apretás la otra flecha justo al soltar (primera mitad del vuelo), no pasa nada: no corta la racha.
 - No hay bichos ni cocodrilo cerca de un agarre largo.
 - Chances de los eventos: tambores 25 %; estampida, agarre largo, tormenta y apagón 18,75 % cada uno.
   Sale al azar como los demás (v1.5.2). Con PRIMER_EVENTO_LARGO = true el primer evento es siempre este, para probarlo.

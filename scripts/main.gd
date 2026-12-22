@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.7.1"
+const VERSION := "1.7.3"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -91,6 +91,8 @@ const LARGO_RAMAS := 18  # hasta dónde puede haber agarres largos (contando des
 const LARGO_ENTRE_MIN := 3  # agarres normales entre dos agarres largos
 const LARGO_ENTRE_MAX := 4
 const LARGO_TEMPRANO := 0.5  # soltar hasta medio tiempo antes: llega igual ("casi")
+const LARGO_VENTANA_SOLTAR := 0.22  # segundos, ±: soltar acá mantiene la racha (más generosa que BIEN)
+const LARGO_VUELO_GRACIA := 0.5  # en esta primera parte del vuelo, apretar de más no corta la racha
 const LARGO_SOLTAR := 2.0  # ángulo (radianes) con que Momo suelta la rama, bien arriba adelante
 const LARGO_VUELO_ALTO := 1.1  # cuánto sube el salto por arriba de las ramas hundidas
 const TORMENTA_VENTANA := 0.65  # con lluvia las ramas resbalan: ventana más chica
@@ -440,6 +442,8 @@ func _toque(lado: int) -> void:
 				return  # sosteniendo la rama larga, la otra flecha no hace nada
 			if controles_invertidos():
 				lado = -lado  # ¡viento! izquierda agarra la derecha y al revés
+			if volando and t < duracion * LARGO_VUELO_GRACIA:
+				return  # recién soltó la rama larga: apretó la otra flecha junto con soltar
 			_intentar_agarre(lado)
 
 
@@ -2768,19 +2772,20 @@ func _hundida_del_medio() -> bool:
 
 
 ## Soltó la flecha (o la soltó el autoplay). Se juzga contra el tiempo de la última rama
-## hundida: a tiempo vuela; hasta medio tiempo antes (o un poco tarde) llega igual pero se
-## corta la racha, como un agarre "casi"; antes de eso, Momo cae al río.
+## hundida: a tiempo (± LARGO_VENTANA_SOLTAR) vuela y suma a la racha; hasta medio tiempo
+## antes llega igual pero se corta la racha, como un agarre "casi"; antes de eso, Momo cae
+## al río.
 func _soltar_largo() -> void:
 	if not sosteniendo or estado != Estado.BALANCEO:
 		return
 	var prox: Dictionary = ramas[actual + 1]
 	var dt := t - duracion
 	var es_ultima: bool = prox.hundida > 0 and prox.hundida >= prox.largo_k
-	if es_ultima and absf(dt) <= ventana_bien():
+	if es_ultima and absf(dt) <= LARGO_VENTANA_SOLTAR:
 		_agarrar(absf(dt) <= ventana_perfecto())
 		_feedback("¡A VOLAR!" if absf(dt) <= ventana_perfecto() else "¡VUELA!", Color(0.6, 1.0, 0.85), 0.7, true)
-	elif es_ultima and dt >= -LARGO_TEMPRANO * duracion and dt <= ventana_casi():
-		_agarrar_casi(dt < 0.0)
+	elif es_ultima and dt < 0.0 and dt >= -LARGO_TEMPRANO * duracion:
+		_agarrar_casi(true)
 	else:
 		_caer("¡SOLTASTE ANTES!")
 		return
@@ -2887,9 +2892,10 @@ func _dibujar_largos() -> void:
 		hud.draw_circle(tp, 2.0, Color(color, 0.9))
 	hud.draw_circle(centro, 4.0, Color.WHITE)
 	var fuente := ThemeDB.fallback_font
-	var ultimo := float(largo_k) - u < 1.0
-	var txt := "¡SOLTÁ!" if ultimo else "MANTENÉ"
-	var tc := Color(1.0, 1.0, 0.6) if ultimo else Color(0.85, 1.0, 0.95)
+	# "¡SOLTÁ!" aparece recién cuando soltar ya vale: si le hacés caso, no perdés la racha.
+	var soltar_ya := (float(largo_k) - u) * duracion <= LARGO_VENTANA_SOLTAR
+	var txt := "¡SOLTÁ!" if soltar_ya else "MANTENÉ"
+	var tc := Color(1.0, 1.0, 0.6) if soltar_ya else Color(0.85, 1.0, 0.95)
 	var tpos := centro + Vector2(-20.0, -16.0)
 	hud.draw_string_outline(fuente, tpos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, 3, Color(0.02, 0.02, 0.08))
 	hud.draw_string(fuente, tpos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, tc)
