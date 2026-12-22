@@ -144,6 +144,7 @@ func _dibujar() -> void:
 	var fuente := ThemeDB.fallback_font
 	var tam_pantalla := _dibujo.size
 	var centro_x := tam_pantalla.x * 0.5
+	var bajar := (tam_pantalla.y - 240.0) * 0.5
 	var amarillo := Color(1.0, 0.86, 0.3)
 	var oscuro := Color(0.02, 0.02, 0.02)
 	if cuenta > 0.0:
@@ -154,7 +155,7 @@ func _dibujar() -> void:
 		var tam := int(30.0 + 14.0 * dentro)
 		var txt := str(n)
 		var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
-		var p := Vector2(centro_x - w * 0.5, 112.0 + tam * 0.35)
+		var p := Vector2(centro_x - w * 0.5, bajar + 112.0 + tam * 0.35)
 		_dibujo.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 5, oscuro)
 		_dibujo.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, amarillo)
 		return
@@ -170,6 +171,6 @@ func _dibujar() -> void:
 		var txt: String = l[0]
 		var tam: int = l[1]
 		var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
-		var p := Vector2(centro_x - w * 0.5, l[3])
+		var p := Vector2(centro_x - w * 0.5, bajar + l[3])
 		_dibujo.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, oscuro)
 		_dibujo.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, l[2])

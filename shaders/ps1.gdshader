@@ -1,5 +1,5 @@
 // Material estilo PS1 para todo el juego.
-// - Vértices redondeados a la grilla de 320×240 (temblor típico).
+// - Vértices redondeados a la grilla de píxeles, 320×240 o más en el celular (temblor típico).
 // - Texturas 16×16 sin filtrar con mapeo afín (se deforman con la perspectiva).
 // - Sombreado plano por cara (una luz direccional + ambiente).
 // - Sombra de las hojas y de Momo, proyectada desde el sol o la luna.
@@ -35,7 +35,6 @@ uniform bool recibe_sombra = false;
 uniform sampler2D hojas : filter_linear, repeat_enable, hint_default_black;
 // Más de 0: las caras que miran a la luz destellan (oro, fruta lustrada).
 uniform float brillo = 0.0;
-uniform vec2 snap_res = vec2(320.0, 240.0);
 
 varying vec3 uv_affine;
 varying vec2 uv_persp;
@@ -54,7 +53,7 @@ void vertex() {
 	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	// Snap a píxel entero.
 	if (clip.w > 0.0) {
-		vec2 half_res = snap_res * 0.5;
+		vec2 half_res = max(VIEWPORT_SIZE, vec2(320.0, 240.0)) * 0.5;
 		clip.xy = round(clip.xy / clip.w * half_res) / half_res * clip.w;
 	}
 	POSITION = clip;

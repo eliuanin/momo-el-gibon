@@ -520,9 +520,13 @@ Momo parecía que trepaba: iba derecho, casi sin bajar y con las dos manos siemp
 
 ## Celular (v1.12)
 Es el mismo juego y el mismo código que en la compu: `scripts/tactil.gd` convierte los toques en las mismas acciones que las teclas.
-- La pantalla se parte en cuatro: **arriba** izquierda / derecha agarra la rama, **abajo** izquierda / derecha cachetea. Las franjas negras de los costados también cuentan.
+- La pantalla se parte en cuatro: **arriba** izquierda / derecha agarra la rama, **abajo** izquierda / derecha cachetea.
 - Agarre Largo: se deja el dedo apoyado y se levanta en ¡SOLTÁ! Con el viento al revés, los toques también van al revés.
 - Pausa: botón arriba al centro. Se sigue con un toque; en un Agarre Largo hay que volver a apoyar el dedo de ese lado.
 - Tienda, ranking y el tag tienen botones para tocar. En el tag, dejar apoyada una flecha va pasando las letras.
 - En las primeras ramas se muestra para qué sirve cada zona, y los bichos llevan una flecha para abajo en vez de A / D.
 - Se activa solo en un celular o con el primer toque; al usar una tecla vuelven los carteles de teclado.
+- **Pantalla completa (v1.13):** en el celular la imagen llena la pantalla, acostado o parado, y se acomoda al girarlo. Parado, la cámara se abre para que entren las ramas. En la compu sigue siendo 320×240.
+- **Música (v1.13):** en el celular los sonidos los mezcla el navegador (`scripts/audio_web.gd`) y el juego solo agenda qué suena y cuándo. Mezclada por Godot se cortaba cada vez que un cuadro tardaba. Son los mismos sonidos, volúmenes y ritmo; un sonido o capa nueva se agrega en `musica.gd` o `sfx.gd` como siempre.
+- Para aliviarlo, en el celular la selva se dibuja hasta 50 m (`VISTA_CELULAR`). Las ramas y los eventos se generan igual que en la compu.
+- Para ver la pantalla de celular en la compu: `-- --celular`, cambiando el tamaño de la ventana.

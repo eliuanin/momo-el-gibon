@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.12"
+const VERSION := "1.13"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -21,6 +21,7 @@ const VENTANA_BIEN := 0.14
 const VENTANA_CASI := 0.22  # entre BIEN y esto: agarra igual, pero corta la racha
 const CASI_DURACION := 0.35  # animación de resbalón al agarrar "casi"
 const FOV_NORMAL := 75.0
+const ANCHO_MINIMO := 0.5  # celular parado: cuánto se tiene que ver a los costados
 const FOV_FRENESI := 81.0  # racha de 10: la cámara abre para dar velocidad
 const IMPULSO_MAX := 5
 
@@ -106,6 +107,7 @@ const TORMENTA_VENTANA := 0.65  # con lluvia las ramas resbalan: ventana más ch
 const RACHA_MEDIA := 5  # la música suma bongós y clave
 const RACHA_TENSA := 10  # la música se pone tensa
 const VISTA_ADELANTE := 70.0
+const VISTA_CELULAR := 50.0  # en el celular se dibuja menos selva a lo lejos (la tapa la niebla)
 const PERFECTOS_BRILLO := 10  # perfectos seguidos para que Momo brille
 const RACHA_PALPITO := 3  # desde esta racha cada Perfecto hace latir la pantalla
 const CICLO_DIA_M := 500.0  # metros para una vuelta entera noche → día → noche
@@ -195,6 +197,11 @@ var cartel_invertido_t := 0.0
 var esmeraldas := 0  # monedas guardadas entre partidas (user://save.cfg)
 var esmeraldas_ganadas := 0  # las que juntó la partida (solo cacheteando bichos)
 var tactil: Tactil
+# Tamaño de la pantalla en píxeles del juego: 320×240 en la compu. En el celular se estira
+# hasta llenarla (acostado es más ancha, parado más alta) y los carteles se corren con `margen`.
+var pant := Vector2(320, 240)
+var vista := VISTA_ADELANTE
+var margen := Vector2.ZERO  # dónde empieza el cuadro de 320×240 de los menús, centrado
 var tienda_abierta := false
 var tienda: Tienda
 # Ranking global (scripts/ranking.gd): tag de 3 letras al hacer récord.
@@ -274,6 +281,9 @@ func _ready() -> void:
 	autoplay = "--autoplay" in OS.get_cmdline_user_args()
 	log_ritmo = "--ritmo" in OS.get_cmdline_user_args()
 	forzar_largo = "--largo" in OS.get_cmdline_user_args()
+	if Tactil.es_celular() or "--celular" in OS.get_cmdline_user_args():
+		get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		vista = VISTA_CELULAR
 	_registrar_controles()
 	_cargar_record()
 	_cargar_esmeraldas()
@@ -335,6 +345,8 @@ func _ready() -> void:
 	hud.add_child(tienda)
 	_crear_ruedita()
 	_cargar_ajustes()
+	_acomodar_pantalla()
+	get_viewport().size_changed.connect(_acomodar_pantalla)
 	_posar_colgado(0.0)
 	z_inicio = momo.position.z
 	_cam_z = momo.position.z
@@ -346,9 +358,38 @@ func _ready() -> void:
 		_modo_prueba()
 
 
+## Al arrancar y cada vez que cambia la forma de la pantalla (por ejemplo, al girar el celular).
+func _acomodar_pantalla() -> void:
+	pant = get_viewport().get_visible_rect().size
+	margen = ((pant - Vector2(320, 240)) * 0.5).floor()
+	lbl_combo.size.x = pant.x - 12.0
+	lbl_centro.size.x = pant.x
+	lbl_centro.position.y = margen.y + 60.0
+	lbl_feedback.size.x = pant.x
+	lbl_feedback.position.y = 34.0 + margen.y * 0.3
+	panel_sonido.position = margen + Vector2(80, 70)
+	tienda.position = margen
+	if panel_ranking != null:
+		panel_ranking.position = margen
+	btn_ruedita.position = pant - (Vector2(30, 30) if tactil.activo else Vector2(24, 24))
+
+
+## Con el celular parado la pantalla es angosta: se abre la cámara para que entren las ramas.
+func _fov(grados: float) -> float:
+	var tan_v := tan(deg_to_rad(grados) * 0.5)
+	return rad_to_deg(2.0 * atan(maxf(tan_v, ANCHO_MINIMO * tan_v / tan(deg_to_rad(FOV_NORMAL) * 0.5) * pant.y / pant.x)))
+
+
+## Dibuja en el HUD algo pensado para 320×240, corrido `d` píxeles.
+func _corrido(d: Vector2, dibujar: Callable) -> void:
+	hud.draw_set_transform(d)
+	dibujar.call()
+	hud.draw_set_transform(Vector2.ZERO)
+
+
 ## Teclado o dedos: cambia lo que dicen los carteles.
 func cambio_de_controles() -> void:
-	btn_ruedita.position = Vector2(290, 210) if tactil.activo else Vector2(296, 216)
+	btn_ruedita.position = pant - (Vector2(30, 30) if tactil.activo else Vector2(24, 24))
 	btn_ruedita.size = Vector2(26, 26) if tactil.activo else Vector2(20, 20)
 	if estado == Estado.INICIO:
 		var ayuda := "Tocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\nEsc: pausa"
@@ -1453,7 +1494,7 @@ func _actualizar_racha(delta: float) -> void:
 		lineas = maxf(lineas, 0.55)  # líneas de velocidad todo el tiempo
 	var vel_fov := 5.0 if objetivo_fov > fov_base else (FOV_FRENESI - FOV_NORMAL) / 0.4
 	fov_base = move_toward(fov_base, objetivo_fov, vel_fov * delta)
-	cam.fov = fov_base - 9.0 * p
+	cam.fov = _fov(fov_base - 9.0 * p)
 	lineas = maxf(lineas - delta * 4.0, 0.0)
 	brillo_t = maxf(brillo_t - delta, 0.0)
 	if destello:
@@ -1576,6 +1617,8 @@ func _generar_adelante() -> void:
 		var dif := clampf(distancia / METROS_PARA_BPM_MAX, 0.0, 1.0)
 		var sep := SEPARACION_MIN + rng.randf_range(0.0, 0.4) + dif * 0.6
 		_agregar_rama(ramas[-1].pos.z - sep)
+	for r in ramas:
+		r.nodo.visible = r.pos.z > momo_z() - vista
 
 
 func _borrar_atras() -> void:
@@ -2041,7 +2084,7 @@ func _dibujar_anillos_bichos() -> void:
 			continue
 		if b == coco_cartel:
 			# Fijo abajo, del lado del charco: no tapa los anillos de las ramas.
-			_dibujar_cartel_coco(fuente, Vector2(160.0 + 105.0 * b.lado, 178.0))
+			_dibujar_cartel_coco(fuente, Vector2(pant.x * 0.5 + (pant.x * 0.5 - 55.0) * b.lado, pant.y - 62.0))
 		# El círculo del cocodrilo espera: primero solo el gruñido, el cartel y los ojos.
 		var aviso_anillo := b.aviso_total
 		if b.es_coco():
@@ -2053,7 +2096,7 @@ func _dibujar_anillos_bichos() -> void:
 			continue
 		var real := cam.unproject_position(pos)
 		# Si el bicho queda fuera de la pantalla, el anillo se pega al borde con una flecha.
-		var centro := Vector2(clampf(real.x, 40.0, 280.0), clampf(real.y, 40.0, 200.0))
+		var centro := Vector2(clampf(real.x, 40.0, pant.x - 40.0), clampf(real.y, 40.0, pant.y - 40.0))
 		var rojo := Color(1.0, 0.25, 0.2)
 		if b.es_coco():
 			rojo = COCO_VERDE
@@ -2105,8 +2148,8 @@ func _dibujar_cartel_coco(fuente: Font, c: Vector2) -> void:
 	var ms := Time.get_ticks_msec()
 	var late := _golpe_de_tiempo()  # late con cada tiempo de la música
 	c += Vector2(sin(ms / 23.0), cos(ms / 31.0)) * 1.2  # temblor leve
-	c.x = clampf(c.x, 30.0, 290.0)
-	c.y = clampf(c.y, 22.0, 220.0)
+	c.x = clampf(c.x, 30.0, pant.x - 30.0)
+	c.y = clampf(c.y, 22.0, pant.y - 20.0)
 	var ancho := 46.0 + 4.0 * late
 	var alto := 15.0
 	var caja := Rect2(c - Vector2(ancho, alto) * 0.5, Vector2(ancho, alto))
@@ -2141,15 +2184,16 @@ func _golpe_de_tiempo() -> float:
 ## Brillo rojo abajo, del lado del charco por donde sale el cocodrilo.
 func _dibujar_vineta_coco(lado: int) -> void:
 	var a := 0.32 + 0.22 * _golpe_de_tiempo()
-	var x0 := 0.0 if lado < 0 else 170.0
-	var x1 := 150.0 if lado < 0 else 320.0
+	var x0 := 0.0 if lado < 0 else pant.x * 0.5 + 10.0
+	var x1 := pant.x * 0.5 - 10.0 if lado < 0 else pant.x
 	var borde := x0 if lado < 0 else x1
 	var lejos := x1 if lado < 0 else x0
+	var y := pant.y
 	var rojo := Color(1.0, 0.15, 0.1, a)
 	var nada := Color(1.0, 0.15, 0.1, 0.0)
-	hud.draw_polygon(PackedVector2Array([Vector2(borde, 240), Vector2(lejos, 240), Vector2(lejos, 175), Vector2(borde, 150)]),
+	hud.draw_polygon(PackedVector2Array([Vector2(borde, y), Vector2(lejos, y), Vector2(lejos, y - 65.0), Vector2(borde, y - 90.0)]),
 		PackedColorArray([rojo, nada, nada, nada]))
-	hud.draw_polygon(PackedVector2Array([Vector2(borde, 240), Vector2(lejos, 240), Vector2(borde, 150)]),
+	hud.draw_polygon(PackedVector2Array([Vector2(borde, y), Vector2(lejos, y), Vector2(borde, y - 90.0)]),
 		PackedColorArray([rojo, rojo * Color(1, 1, 1, 0.4), nada]))
 
 
@@ -2672,13 +2716,13 @@ func _dibujar_brillito() -> void:
 func _dibujar_lineas_velocidad() -> void:
 	var r := RandomNumberGenerator.new()
 	r.seed = agarres_total
-	var centro := Vector2(160, 120)
+	var centro := pant * 0.5
 	var col := Color(1.0, 0.97, 0.85, 0.7 * lineas)
 	for i in 18:
 		var ang := TAU * (i + r.randf() * 0.6) / 18.0
 		var dir := Vector2.from_angle(ang)
 		# Punto en el borde de la pantalla en esa dirección.
-		var k := minf(160.0 / maxf(absf(dir.x), 0.001), 120.0 / maxf(absf(dir.y), 0.001))
+		var k := minf(centro.x / maxf(absf(dir.x), 0.001), centro.y / maxf(absf(dir.y), 0.001))
 		var borde := centro + dir * k
 		var largo := r.randf_range(25.0, 55.0) * (0.6 + 0.4 * lineas)
 		var desde := (borde - dir * largo).floor()
@@ -2690,16 +2734,16 @@ func _dibujar_hud() -> void:
 	_dibujar_textos()
 	_dibujar_gemas()
 	if estado == Estado.INICIO or estado == Estado.FIN:
-		_dibujar_contador_esmeraldas()
-		_dibujar_version()
+		_corrido(Vector2(pant.x - 320.0, 0), _dibujar_contador_esmeraldas)
+		_corrido(Vector2(0, pant.y - 240.0), _dibujar_version)
 		if tactil.activo:
-			tactil.dibujar_menu(hud)
+			_corrido(margen, tactil.dibujar_menu.bind(hud))
 		elif estado == Estado.INICIO and not tienda_abierta and not ranking_abierto:
-			_dibujar_aviso_tienda()
+			_corrido(margen, _dibujar_aviso_tienda)
 			if ranking.activo():
-				_dibujar_aviso_ranking()
+				_corrido(margen, _dibujar_aviso_ranking)
 		if ingresando_tag:
-			_dibujar_tag()
+			_corrido(margen, _dibujar_tag)
 	if estado != Estado.BALANCEO:
 		return
 	if lineas > 0.0:
@@ -2707,9 +2751,9 @@ func _dibujar_hud() -> void:
 	if brillo_t > 0.0 and not cam.is_position_behind(brillo_pos):
 		_dibujar_brillito()
 	_dibujar_anillos_bichos()
-	_dibujar_banana()
-	_dibujar_iconos_evento()
-	_dibujar_cartel_invertido()
+	_corrido(Vector2(pant.x - 320.0, 0), _dibujar_banana)
+	_corrido(Vector2(margen.x, pant.y - 240.0), _dibujar_iconos_evento)
+	_corrido(Vector2(margen.x, pant.y - 240.0), _dibujar_cartel_invertido)
 	_dibujar_largos()
 	if tactil.activo:
 		tactil.dibujar_juego(hud)
@@ -3247,7 +3291,8 @@ func _abrir_ranking(abrir: bool) -> void:
 	ranking_abierto = abrir
 	if panel_ranking == null:
 		panel_ranking = Control.new()
-		panel_ranking.set_anchors_preset(Control.PRESET_FULL_RECT)
+		panel_ranking.size = Vector2(320, 240)
+		panel_ranking.position = margen
 		panel_ranking.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		panel_ranking.draw.connect(_dibujar_ranking)
 		hud.add_child(panel_ranking)
@@ -3268,7 +3313,7 @@ func _dibujar_ranking() -> void:
 	var fuente := ThemeDB.fallback_font
 	var amarillo := Color(1.0, 0.86, 0.3)
 	var panel := Rect2(Vector2(36, 10), Vector2(248, 214))
-	c.draw_rect(Rect2(Vector2.ZERO, Vector2(320, 240)), Color(0, 0, 0, 0.6))
+	c.draw_rect(Rect2(-margen, pant), Color(0, 0, 0, 0.6))
 	c.draw_rect(panel.grow(2.0), Color(0.08, 0.04, 0.02))
 	c.draw_rect(panel, Color(0.3, 0.17, 0.08))
 	c.draw_rect(panel.grow(-3.0), Color(1.0, 0.86, 0.3, 0.35), false, 1.0)
