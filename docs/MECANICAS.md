@@ -172,7 +172,9 @@ récord. Se guarda en `user://ajustes.cfg`.
 
 - Desde racha 3 (`RACHA_PALPITO`), cada PERFECTO hace latir la pantalla: golpe de zoom
   y destello, más fuerte cuanto más larga la racha.
-- Desde racha 5 Momo deja una estela de chispas (más grandes desde racha 10).
+- **Brillo de Momo (v1.7.2):** con 10 PERFECTOS seguidos (`PERFECTOS_BRILLO`) le salen
+  chispas de la espalda. Es una racha aparte de la de la banana: un BIEN no corta la
+  banana, pero sí apaga el brillo (igual que un "casi", un toque errado o caerse).
 - El cartel de racha se pone dorado (5) y naranja (10) y salta en cada pálpito.
 
 ## Día y noche
@@ -227,12 +229,11 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 **Racha:**
 - **3 (calentando):** pálpito de pantalla y el agarre tiene más rebote de piernas.
 - **5 (prendido fuego):** patadita para atrás al soltar la rama, el casco da un
-  latigazo en cada cambio, la estela de chispas es más grande y las luciérnagas laten
-  con el bombo.
+  latigazo en cada cambio y las luciérnagas laten con el bombo.
 - **10 (frenesí):** giro de cadera sobrado, piernas abiertas, el FOV abre de 75 a 81
   de a poco, líneas de velocidad en los bordes en cada PERFECTO y la marimba suena
   +3 dB.
-- **Al perder una racha de 5 o más:** el FOV vuelve a 75 en 0,4 s y la estela se corta seca.
+- **Al perder una racha de 5 o más:** el FOV vuelve a 75 en 0,4 s.
 
 ## Sonido del PERFECTO (versión 3)
 
