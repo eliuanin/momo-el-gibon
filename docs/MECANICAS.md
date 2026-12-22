@@ -454,8 +454,11 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
   la rama; cuando se termina, es el tiempo de soltar ("¡SOLTÁ!").
 - Soltás en el tiempo: Momo pega un mortal por arriba de las ramas caídas al río y agarra la siguiente,
   que cae en el tiempo de siempre (cada rama hundida cuenta como un tiempo, el ritmo no se corta).
-- Soltar un poco antes (hasta medio tiempo) o un poco tarde: llega igual, pero se corta la racha (como un "casi").
+- Soltar a tiempo (hasta 0,22 s antes o después) mantiene la racha y suma uno. Es más generoso que
+  apretar, porque soltar justo cuesta más. El cartel "¡SOLTÁ!" aparece recién cuando ya se puede soltar.
+- Soltar antes de eso (hasta medio tiempo): llega igual, pero se corta la racha (como un "casi").
 - Soltar mucho antes, o no soltar: Momo se cae.
+- Si apretás la otra flecha justo al soltar (primera mitad del vuelo), no pasa nada: no corta la racha.
 - No hay bichos ni cocodrilo cerca de un agarre largo.
 - Chances de los eventos: tambores 25 %; estampida, agarre largo, tormenta y apagón 18,75 % cada uno.
   Sale al azar como los demás (v1.5.2). Con PRIMER_EVENTO_LARGO = true el primer evento es siempre este, para probarlo.
@@ -469,7 +472,7 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
 - En el menú, al perder y en la pantalla del tag no hay pausa: Esc hace lo de siempre.
 - Prueba sin jugar: `-- --autoplay --ritmo --pausas` (12 pausas) y `-- --autoplay --largo --pausa-largo`.
 
-## Sonidos grabados (22/12)
+## Sonidos grabados (v1.9)
 
 Los efectos de "cosas reales" ya no se generan por código: son archivos de `sonidos/`,
 hechos con earshot a partir de grabaciones de dominio público, al mismo volumen que los
@@ -484,3 +487,12 @@ viejos. La música y los sonidos afinados a la canción (pluck, conga, plop) sig
   risotada de la estampida.
 - Los de `musica.gd` (gruñido, zumbido, hojas, ráfaga y risotada) van en mono a 22050 Hz y
   se importan sin comprimir (`compress/mode=0`), porque se mezclan a mano.
+
+## Hamaca (v1.8)
+Momo parecía que trepaba: iba derecho, casi sin bajar y con las dos manos siempre arriba. Ahora se hamaca:
+- El cuerpo cuelga de la mano que agarra: baja, pasa por abajo rápido y sube frenándose hasta la rama siguiente.
+- Recién agarrado queda atrás de la mano; al subir, las patas van para adelante. También se ladea y gira sobre ese brazo.
+- La mano que suelta cae, pasa por abajo al lado del cuerpo y recién al final sube a buscar la próxima rama.
+- Dos ramas del mismo lado: la misma mano suelta al final y vuela a la próxima; la otra cuelga y se hamaca.
+- Es solo la animación: el ritmo, las ventanas para tocar y los puntos no cambian.
+- Se ajusta con `BAJADA`, las `HAMACA_*` y `BRAZO_SUELTO`, arriba de `main.gd`.
