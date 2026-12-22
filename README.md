@@ -2,7 +2,7 @@
 
 ## 🌐 Jugar en el navegador
 
-**[Jugar Momo el Gibón](https://eliuanin.github.io/momo-el-gibon/)** (en computadora, con teclado). Hacé clic en el juego para que arranque el sonido.
+**[Jugar Momo el Gibón](https://eliuanin.github.io/momo-el-gibon/)** (en computadora con teclado, o en el celular con los dedos). Hacé clic en el juego para que arranque el sonido.
 
 Se publica solo: cada vez que se sube algo a `main`, GitHub lo exporta a Web y actualiza la página (`.github/workflows/web.yml`).
 
@@ -30,6 +30,8 @@ Momo, una cría de gibón con una banana atada en la cabeza, cruza la selva colg
 |---|---|---|
 | bicho a la izquierda | A | LT |
 | bicho a la derecha | D | RT |
+
+**En el celular** (el mismo juego y el mismo link): tocá **arriba** a la izquierda o a la derecha para agarrar, y **abajo** a la izquierda o a la derecha para cachetear. La pausa es el botón de arriba al centro.
 
 Antes de que salga un bicho se sacuden las hojas del tocón de ese lado y el bicho se asoma: el anillo arranca ahí. Cuando el anillo rojo toca el circulito blanco, cacheteá con A o D. Cada bicho suma al combo, y cada 2 bichos seguidos sube el multiplicador de puntos (x1, x2, x3…). Un cachetazo al aire corta el combo. **Ojo con el panal de abejas** (anillo a rayas amarillas y negras con un "NO", y suena un zumbido): no hay que cachetearlo; si le pegás, perdés el combo y te persiguen las abejas. Dejarlo pasar no cuenta como bicho perdido. Si dejás pasar 3 bichos seguidos, perdés 50 puntos.
 
@@ -64,6 +66,7 @@ main.tscn            escena principal (vacía: todo se arma en main.gd)
 scripts/main.gd      juego: ritmo, balanceo, mundo, cámara, HUD
 scripts/momo.gd      modelo de Momo y sus skins
 scripts/sombreros.gd modelos de los sombreros
+scripts/tactil.gd    controles con los dedos (celular)
 scripts/tienda.gd    tienda: precios, compra, guardado y pantalla
 scripts/bicho.gd     bichos: tocón, aviso, salida y reacción al cachetazo
 scripts/ps1.gd       materiales, texturas 16×16 y mallas low-poly

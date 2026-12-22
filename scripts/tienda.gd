@@ -73,10 +73,10 @@ func abrir(si: bool) -> void:
 
 
 ## Flechas: elegir. Q / E: pestaña. Enter: comprar o poner. (T y Esc los maneja main.gd.)
-## Con el mouse o el dedo se tocan las tarjetas, las pestañas, el botón y la cruz.
+## Con el mouse o el dedo (tactil.gd) se tocan las tarjetas, las pestañas, el botón y la cruz.
 func entrada(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_tocar(event.position)
+		tocar(event.position)
 		return
 	var accion := ""
 	if event is InputEventKey and event.pressed:
@@ -108,7 +108,7 @@ func entrada(event: InputEvent) -> void:
 		_elegir(_pestana, _elegido[_tipo()] + {"izq": -1, "der": 1, "arriba": -COLUMNAS, "abajo": COLUMNAS}[accion])
 
 
-func _tocar(p: Vector2) -> void:
+func tocar(p: Vector2) -> void:
 	if CERRAR.grow(3.0).has_point(p):
 		_juego._abrir_tienda(false)
 	elif BOTON.has_point(p):
@@ -323,13 +323,17 @@ func _draw() -> void:
 		draw_rect(caja.grow(1.0), BORDE)
 		draw_rect(caja, MADERA if activa else MADERA_OSCURA)
 		_centrado(TITULOS[PESTANAS[i]], caja.get_center().x, 44 if activa else 46, 9, AMARILLO if activa else Color(1, 1, 1, 0.5))
-	_letras("Q / E", 285, 45, 8, Color(1, 1, 1, 0.7))
+	if not _juego.tactil.activo:
+		_letras("Q / E", 285, 45, 8, Color(1, 1, 1, 0.7))
 	_tablon(Rect2(111, 49, 204, 169))
 	for i in CATALOGO[tipo].size():
 		_dibujar_tarjeta(tipo, i, _caja_tarjeta(i))
 
 	_tablon(Rect2(0, 223, 320, 17))
-	_centrado("Flechas: elegir     Enter: comprar o poner     T: salir", 160, 235, 8, Color.WHITE)
+	var pie := "Flechas: elegir     Enter: comprar o poner     T: salir"
+	if _juego.tactil.activo:
+		pie = "Tocá una tarjeta para elegir     Cruz roja: salir"
+	_centrado(pie, 160, 235, 8, Color.WHITE)
 
 
 func _dibujar_tarjeta(tipo: String, i: int, caja: Rect2) -> void:

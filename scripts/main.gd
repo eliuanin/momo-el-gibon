@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.11"
+const VERSION := "1.12"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -194,6 +194,7 @@ var viento_rafaga_t := 0.0
 var cartel_invertido_t := 0.0
 var esmeraldas := 0  # monedas guardadas entre partidas (user://save.cfg)
 var esmeraldas_ganadas := 0  # las que juntó la partida (solo cacheteando bichos)
+var tactil: Tactil
 var tienda_abierta := false
 var tienda: Tienda
 # Ranking global (scripts/ranking.gd): tag de 3 letras al hacer récord.
@@ -293,6 +294,8 @@ func _ready() -> void:
 	ranking.process_mode = Node.PROCESS_MODE_ALWAYS  # que el top no quede trabado en una pausa
 	pausa = Pausa.new(self)
 	add_child(pausa)
+	tactil = Tactil.new(self)
+	add_child(tactil)  # después de la pausa: así recibe los toques antes que ella
 
 	tienda = Tienda.new(self)
 	momo = Momo.new()
@@ -336,11 +339,22 @@ func _ready() -> void:
 	z_inicio = momo.position.z
 	_cam_z = momo.position.z
 	_actualizar_camara(1.0)
-	lbl_centro.text = "MOMO EL GIBÓN\n\nTocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\nEsc: pausa\n\nRécord: %d puntos (%d m)" % [int(mejor), int(mejor_distancia)]
+	cambio_de_controles()
 	if ranking.activo() and not autoplay:
 		ranking.cargar_top()
 	if autoplay:
 		_modo_prueba()
+
+
+## Teclado o dedos: cambia lo que dicen los carteles.
+func cambio_de_controles() -> void:
+	btn_ruedita.position = Vector2(290, 210) if tactil.activo else Vector2(296, 216)
+	btn_ruedita.size = Vector2(26, 26) if tactil.activo else Vector2(20, 20)
+	if estado == Estado.INICIO:
+		var ayuda := "Tocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\nEsc: pausa"
+		if tactil.activo:
+			ayuda = "Tocá la pantalla para arrancar\nArriba: agarrar   Abajo: cachetazo"
+		lbl_centro.text = "MOMO EL GIBÓN\n\n%s\n\nRécord: %d puntos (%d m)" % [ayuda, int(mejor), int(mejor_distancia)]
 
 
 func _registrar_controles() -> void:
@@ -393,6 +407,8 @@ func _registrar_controles() -> void:
 # ---------------------------------------------------------------- Entrada
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return  # el "clic" que Godot inventa con cada toque: de los dedos se ocupa tactil.gd
 	if ingresando_tag:
 		_input_tag(event)
 		return
@@ -1068,7 +1084,7 @@ func _revisar_eventos() -> void:
 		evento = Evento.LARGO
 		evento_visual = evento
 		evento_fin = largo_evento_fin
-		_feedback("¡MANTENÉ LA FLECHA!\ny soltala en el tiempo", Color(0.6, 1.0, 0.85), 2.2)
+		_feedback("¡MANTENÉ EL DEDO!\ny soltá en el tiempo" if tactil.activo else "¡MANTENÉ LA FLECHA!\ny soltala en el tiempo", Color(0.6, 1.0, 0.85), 2.2)
 		return
 	if evento == Evento.VIENTO and agarres_total == viento_invierte_desde:
 		_feedback("¡izquierda agarra la derecha!", Color(0.7, 1.0, 0.9), 2.0)
@@ -2067,6 +2083,11 @@ func _dibujar_anillos_bichos() -> void:
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, COCO_VERDE, 3.0)
 		else:
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo, 2.0)
+		if tactil.activo:  # flechita para abajo: se cachetea tocando abajo
+			var fp := centro + Vector2(19.0 * b.lado, 0.0)
+			hud.draw_colored_polygon(PackedVector2Array([fp + Vector2(-7, -5), fp + Vector2(7, -5), fp + Vector2(0, 7)]), Color(0.02, 0.02, 0.08))
+			hud.draw_colored_polygon(PackedVector2Array([fp + Vector2(-5, -4), fp + Vector2(5, -4), fp + Vector2(0, 5)]), rojo)
+			continue
 		var letra := "A" if b.lado < 0 else "D"
 		var lp := centro + Vector2(16.0 * b.lado - 4.0, 4.0)
 		hud.draw_string_outline(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0.02, 0.02, 0.08))
@@ -2492,7 +2513,7 @@ func _abrir_sonido(abrir: bool) -> void:
 
 
 func _dibujar_ruedita() -> void:
-	var c := Vector2(10, 10)
+	var c := btn_ruedita.size * 0.5
 	var color := Color(0.98, 0.82, 0.2) if not panel_sonido.visible else Color.WHITE
 	var puntos := PackedVector2Array()
 	for i in 32:
@@ -2671,7 +2692,9 @@ func _dibujar_hud() -> void:
 	if estado == Estado.INICIO or estado == Estado.FIN:
 		_dibujar_contador_esmeraldas()
 		_dibujar_version()
-		if estado == Estado.INICIO and not tienda_abierta and not ranking_abierto:
+		if tactil.activo:
+			tactil.dibujar_menu(hud)
+		elif estado == Estado.INICIO and not tienda_abierta and not ranking_abierto:
 			_dibujar_aviso_tienda()
 			if ranking.activo():
 				_dibujar_aviso_ranking()
@@ -2688,6 +2711,8 @@ func _dibujar_hud() -> void:
 	_dibujar_iconos_evento()
 	_dibujar_cartel_invertido()
 	_dibujar_largos()
+	if tactil.activo:
+		tactil.dibujar_juego(hud)
 	var prox: Dictionary = ramas[actual + 1]
 	if sosteniendo or cam.is_position_behind(prox.pos):
 		return  # sosteniendo, el anillo es el de soltar (en _dibujar_largos)
@@ -3037,9 +3062,10 @@ func _tecla_prueba(tecla: Key) -> void:
 # ---------------------------------------------------------------- Ranking global
 
 func _texto_fin(record: bool) -> String:
-	var txt := motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d esmeraldas\n\nTocá una flecha para volver a jugar" % [
-		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), esmeraldas_ganadas]
-	if ranking.activo() and not autoplay:
+	var txt := motivo_fin + "\n\n%d puntos  (%d m)%s\n+%d esmeraldas\n\n%s para volver a jugar" % [
+		int(puntaje), int(distancia), "\n¡NUEVO RÉCORD!" if record else "\nRécord: %d puntos" % int(mejor), esmeraldas_ganadas,
+		"Tocá la pantalla" if tactil.activo else "Tocá una flecha"]
+	if ranking.activo() and not autoplay and not tactil.activo:
 		txt += "\nR: ver el ranking"
 	return txt
 
@@ -3069,7 +3095,6 @@ func _tag_actual() -> String:
 func _input_tag(event: InputEvent) -> void:
 	if ranking.estado_envio == Ranking.Estado.CARGANDO:
 		return  # esperando a que se guarde
-	var n := Ranking.ALFABETO.length()
 	var accion := ""
 	if event is InputEventKey and event.pressed:
 		var k: int = event.keycode
@@ -3102,6 +3127,14 @@ func _input_tag(event: InputEvent) -> void:
 			JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_RIGHT_SHOULDER: accion = "der"
 			JOY_BUTTON_A, JOY_BUTTON_START: accion = "guardar"
 			JOY_BUTTON_B: accion = "saltear"
+	accion_tag(accion)
+
+
+## La usan el teclado, el joystick y los dedos (tactil.gd).
+func accion_tag(accion: String) -> void:
+	if ranking.estado_envio == Ranking.Estado.CARGANDO:
+		return
+	var n := Ranking.ALFABETO.length()
 	if accion in ["subir", "bajar", "izq", "der"]:
 		sfx.play("conga", 2.0, -6.0)
 	match accion:
@@ -3137,7 +3170,7 @@ func _tag_enviado() -> void:
 		_terminar_tag()
 		_abrir_ranking(true)
 	else:
-		tag_mensaje = "No se pudo guardar. Enter: reintentar   Esc: dejarlo"
+		tag_mensaje = "No se pudo guardar. ¿Probás de nuevo?" if tactil.activo else "No se pudo guardar. Enter: reintentar   Esc: dejarlo"
 		tag_mensaje_error = true
 
 
@@ -3159,6 +3192,8 @@ func _dibujar_tag() -> void:
 	var amarillo := Color(1.0, 0.86, 0.3)
 	for i in Ranking.LARGO_TAG:
 		var caja := Rect2(Vector2(x0 + (ancho + sep) * i, y), Vector2(ancho, 26))
+		if tactil.activo:
+			caja = Tactil.caja_tag(i)
 		var elegido := i == tag_cursor
 		hud.draw_rect(caja.grow(1.0), Color(0.02, 0.02, 0.02))
 		hud.draw_rect(caja, Color(0.2, 0.11, 0.05) if not elegido else Color(0.36, 0.2, 0.08))
@@ -3172,18 +3207,24 @@ func _dibujar_tag() -> void:
 		var p := Vector2(caja.get_center().x - w * 0.5, caja.end.y - 6.0)
 		hud.draw_string_outline(fuente, p, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 4, Color(0.02, 0.02, 0.02))
 		hud.draw_string(fuente, p, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, amarillo if elegido else Color.WHITE)
-		if elegido:  # flechitas dibujadas (la fuente no tiene esos caracteres)
+		if tactil.activo:  # flechas grandes en las tres letras, para tocarlas
+			var fx := caja.get_center().x
+			hud.draw_colored_polygon(PackedVector2Array([Vector2(fx, y - 15), Vector2(fx - 11, y - 5), Vector2(fx + 11, y - 5)]), amarillo)
+			hud.draw_colored_polygon(PackedVector2Array([Vector2(fx, caja.end.y + 15), Vector2(fx - 11, caja.end.y + 5), Vector2(fx + 11, caja.end.y + 5)]), amarillo)
+		elif elegido:  # flechitas dibujadas (la fuente no tiene esos caracteres)
 			var cx := caja.get_center().x
 			hud.draw_colored_polygon(PackedVector2Array([Vector2(cx, y - 7), Vector2(cx - 4, y - 3), Vector2(cx + 4, y - 3)]), amarillo)
 			hud.draw_colored_polygon(PackedVector2Array([Vector2(cx, caja.end.y + 7), Vector2(cx - 4, caja.end.y + 3), Vector2(cx + 4, caja.end.y + 3)]), amarillo)
 	var lineas_ayuda := ["Escribí las letras, o cambialas con arriba y abajo", "Enter: guardar      Esc: no guardar"]
+	if tactil.activo:
+		lineas_ayuda = []
 	if tag_mensaje != "":
 		lineas_ayuda = [tag_mensaje]
 	for j in lineas_ayuda.size():
 		var txt: String = lineas_ayuda[j]
 		var tam := 9
 		var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
-		var p := Vector2(160.0 - w * 0.5, 198.0 + 11.0 * j)
+		var p := Vector2(160.0 - w * 0.5, (204.0 if tactil.activo else 198.0) + 11.0 * j)
 		var col := Color(1, 1, 1, 0.85)
 		if tag_mensaje != "":
 			col = Color(1.0, 0.45, 0.35) if tag_mensaje_error else amarillo
@@ -3274,6 +3315,9 @@ func _dibujar_ranking() -> void:
 		var yy := 58.0 + paso * Ranking.CANTIDAD_TOP + 2.0
 		_celda(c, "...", cols[0], yy - 4.0, 9, gris, true)
 		_fila_ranking(c, ranking.mi_posicion, ranking.mi_entrada, yy + 9.0, cols, true, titila)
+	if tactil.activo:
+		tactil.dibujar_ranking(c)
+		return
 	var pie := "R o Esc: cerrar" + ("      Flecha: jugar de nuevo" if estado == Estado.FIN else "")
 	var fw := fuente.get_string_size(pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
 	c.draw_string(fuente, Vector2(160 - fw * 0.5, 219), pie, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.75))
