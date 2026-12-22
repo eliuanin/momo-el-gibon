@@ -10,7 +10,12 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.12"
+const VERSION := "1.12.1"
+
+## Reinicio de la economía: si la partida guardada de un jugador tiene un número
+## menor, al abrir el juego se borran sus esmeraldas, lo comprado y el récord (una
+## sola vez). Subirlo en 1 para volver a dejar a todos en cero.
+const REINICIO_ECONOMIA := 1
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -275,6 +280,7 @@ func _ready() -> void:
 	log_ritmo = "--ritmo" in OS.get_cmdline_user_args()
 	forzar_largo = "--largo" in OS.get_cmdline_user_args()
 	_registrar_controles()
+	_reiniciar_economia_si_toca()
 	_cargar_record()
 	_cargar_esmeraldas()
 	_cargar_tag()
@@ -3362,6 +3368,22 @@ func _guardar_tag() -> void:
 
 
 # ---------------------------------------------------------------- Récord
+
+## Una sola vez por jugador: deja esmeraldas, tienda y récord en cero. Se queda
+## solo con el tag del ranking; el volumen y demás ajustes están en otro archivo.
+func _reiniciar_economia_si_toca() -> void:
+	var cf := ConfigFile.new()
+	var habia := cf.load("user://save.cfg") == OK
+	if habia and int(cf.get_value("momo", "reinicio", 0)) >= REINICIO_ECONOMIA:
+		return
+	var nuevo := ConfigFile.new()
+	nuevo.set_value("momo", "reinicio", REINICIO_ECONOMIA)
+	var tag := str(cf.get_value("momo", "tag", "")) if habia else ""
+	if tag != "":
+		nuevo.set_value("momo", "tag", tag)
+	nuevo.save("user://save.cfg")
+	if FileAccess.file_exists("user://record.cfg"):
+		DirAccess.remove_absolute("user://record.cfg")
 
 func _cargar_record() -> void:
 	var cf := ConfigFile.new()
