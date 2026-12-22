@@ -472,6 +472,22 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
 - En el menú, al perder y en la pantalla del tag no hay pausa: Esc hace lo de siempre.
 - Prueba sin jugar: `-- --autoplay --ritmo --pausas` (12 pausas) y `-- --autoplay --largo --pausa-largo`.
 
+## Sonidos grabados (v1.9)
+
+Los efectos de "cosas reales" ya no se generan por código: son archivos de `sonidos/`,
+hechos con earshot a partir de grabaciones de dominio público, al mismo volumen que los
+viejos. La música y los sonidos afinados a la canción (pluck, conga, plop) siguen igual.
+
+- **Cachetazo:** una palmada real encima del slap afinado, con 4 tomas que se alternan, y
+  la risa de un mono de verdad (3 tomas) en vez de la risita sintética.
+- **PERFECTO:** un toque de madera hueca muy bajo, afinado al acorde, debajo del pluck.
+- **Empieza a brillar (10 perfectos):** un grito corto de mono.
+- **También cambian:** manotazo al aire (3 tomas), resbalón, caída y golpe contra el piso,
+  gruñido, mordisco y escupida del cocodrilo, zumbido del panal, hojas, trueno, viento y
+  risotada de la estampida.
+- Los de `musica.gd` (gruñido, zumbido, hojas, ráfaga y risotada) van en mono a 22050 Hz y
+  se importan sin comprimir (`compress/mode=0`), porque se mezclan a mano.
+
 ## Hamaca (v1.8)
 Momo parecía que trepaba: iba derecho, casi sin bajar y con las dos manos siempre arriba. Ahora se hamaca:
 - El cuerpo cuelga de la mano que agarra: baja, pasa por abajo rápido y sube frenándose hasta la rama siguiente.

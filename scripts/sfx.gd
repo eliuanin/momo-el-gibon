@@ -1,11 +1,14 @@
 class_name Sfx
 extends Node
-## Sonidos generados por código (no hace falta ningún archivo de audio).
-## Cuando haya sonidos de verdad, se reemplazan acá cargando los .wav/.ogg.
+## Efectos de sonido. Los afinados a la música (conga, slap, plop, snap, pluck) y el
+## boing se generan por código; el resto son los .wav de `sonidos/`, hechos con
+## earshot a partir de grabaciones reales. Los que se repiten tienen varias tomas.
 
 const RATE := 22050
+const NOTA_MADERA := 64.5  # nota MIDI a la que suena madera.wav
 
-var _players := {}
+var _players := {}  # nombre -> una o más tomas del mismo sonido
+var _ultima := {}  # nombre -> última toma que sonó (para no repetirla)
 var volumen := 1.0  # lo elige el jugador con la ruedita (0..1)
 
 
@@ -22,32 +25,43 @@ func _ready() -> void:
 	_add("conga", _wav(Musica.conga(0)))  # BIEN: golpe sordo
 	_add("slap", _wav(Musica.conga(1)))  # cachetazo: slap de conga
 	_add("plop", _wav(Musica.plop()))  # cachetazo: plop de mono
-	_add("raspon", _raspon())
+	for toma in [1, 2, 3, 4]:
+		_add("cachetazo", _archivo("cachetazo_%d" % toma))  # la palmada, sobre el slap
+	for toma in [1, 2, 3]:
+		_add("risa", _archivo("risa_%d" % toma))
+		_add("aire", _archivo("aire_%d" % toma))
+	for nombre in ["raspon", "caida", "golpe_piso", "nam", "ptui", "trueno", "madera", "grito_brillo"]:
+		_add(nombre, _archivo(nombre))
 	# PERFECTO: snap brillante + pluck de sinte (3 capas según la racha), de musica.gd.
 	_add("snap", _wav(Musica.snap(RandomNumberGenerator.new())))
 	for capa in 3:
 		_add("pluck%d" % capa, _wav(Musica.pluck(capa)))
-	_add("aire", _whoosh())
-	_add("caida", _fall())
 	_add("boing", _boing())
-	_add("trueno", _trueno())
-	_add("nam", _nam())
-	_add("risa", _risa())
 
 
 func play(name: String, pitch := 1.0, ganancia_db := 0.0) -> void:
-	var p: AudioStreamPlayer = _players.get(name)
-	if p:
-		p.pitch_scale = pitch
-		p.volume_db = linear_to_db(maxf(volumen, 0.0001)) + ganancia_db
-		p.play()
+	var tomas: Array = _players.get(name, [])
+	if tomas.is_empty():
+		return
+	var i := 0
+	if tomas.size() > 1:
+		i = (_ultima.get(name, 0) + randi_range(1, tomas.size() - 1)) % tomas.size()
+		_ultima[name] = i
+	var p: AudioStreamPlayer = tomas[i]
+	p.pitch_scale = pitch
+	p.volume_db = linear_to_db(maxf(volumen, 0.0001)) + ganancia_db
+	p.play()
 
 
 func _add(name: String, stream: AudioStreamWAV) -> void:
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
 	add_child(p)
-	_players[name] = p
+	_players.get_or_add(name, []).append(p)
+
+
+func _archivo(nombre: String) -> AudioStreamWAV:
+	return load("res://sonidos/%s.wav" % nombre)
 
 
 func _wav(samples: PackedFloat32Array) -> AudioStreamWAV:
@@ -63,78 +77,6 @@ func _wav(samples: PackedFloat32Array) -> AudioStreamWAV:
 	return w
 
 
-func _tone(freq: float, dur: float, vol: float, slide: float) -> AudioStreamWAV:
-	var n := int(dur * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var phase := 0.0
-	for i in n:
-		var t := float(i) / n
-		phase += TAU * (freq + slide * t) / RATE
-		s[i] = sin(phase) * vol * pow(1.0 - t, 2.0)
-	return _wav(s)
-
-
-
-
-
-
-## Resbalón: raspón de manos contra la corteza que se apaga, con un tono que cae.
-func _raspon() -> AudioStreamWAV:
-	var n := int(0.22 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 13
-	var lp := 0.0
-	var fase := 0.0
-	for i in n:
-		var t := float(i) / n
-		var x := float(i) / RATE
-		var corte := lerpf(0.6, 0.05, t)  # el raspón se va oscureciendo
-		lp += corte * (rng.randf_range(-1.0, 1.0) - lp)
-		var crujido: float = 0.6 + 0.4 * signf(sin(TAU * 55.0 * x))  # textura de corteza
-		fase += TAU * lerpf(320.0, 110.0, t) / RATE
-		s[i] = (lp * 1.6 * crujido + sin(fase) * 0.35) * pow(1.0 - t, 1.5) * minf(t * 40.0, 1.0)
-	return _wav(s)
-
-
-func _whoosh() -> AudioStreamWAV:
-	var n := int(0.16 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 3
-	var lp := 0.0
-	for i in n:
-		var t := float(i) / n
-		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.15 + 0.3 * t)
-		s[i] = lp * sin(PI * t) * 0.9
-	return _wav(s)
-
-
-func _fall() -> AudioStreamWAV:
-	return _tone(700.0, 0.7, 0.3, -550.0)
-
-
-
-
-
-## Risita de gibón: dos "uup" agudos que suben.
-func _risa() -> AudioStreamWAV:
-	var n := int(0.32 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var phase := 0.0
-	for i in n:
-		var t := float(i) / n
-		var parte := fmod(t * 2.0, 1.0)  # dos sílabas
-		var f := lerpf(700.0, 1300.0, parte) * (1.0 if t < 0.5 else 1.15)
-		phase += TAU * f / RATE
-		s[i] = sin(phase) * sin(PI * parte) * 0.25
-	return _wav(s)
-
-
 ## "Boing" de dibujo animado al rebotar en el piso.
 func _boing() -> AudioStreamWAV:
 	var n := int(0.35 * RATE)
@@ -146,40 +88,4 @@ func _boing() -> AudioStreamWAV:
 		var f := 140.0 + 260.0 * t + 60.0 * sin(t * 40.0) * (1.0 - t)
 		phase += TAU * f / RATE
 		s[i] = sin(phase) * 0.5 * pow(1.0 - t, 1.5)
-	return _wav(s)
-
-
-## Trueno: ruido grave que retumba.
-func _trueno() -> AudioStreamWAV:
-	var n := int(1.6 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 21
-	var lp := 0.0
-	var lp2 := 0.0
-	for i in n:
-		var t := float(i) / n
-		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.04)
-		lp2 = lerpf(lp2, lp, 0.1)
-		var env := minf(t * 30.0, 1.0) * pow(1.0 - t, 2.0) * (0.7 + 0.3 * sin(t * 25.0))
-		s[i] = lp2 * 6.0 * env
-	return _wav(s)
-
-
-## "¡Ñam!" del cocodrilo: dos mordiscos graves y secos.
-func _nam() -> AudioStreamWAV:
-	var n := int(0.4 * RATE)
-	var s := PackedFloat32Array()
-	s.resize(n)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 9
-	for i in n:
-		var x := float(i) / RATE
-		var v := 0.0
-		for g: float in [0.0, 0.16]:
-			if x >= g:
-				var tt: float = x - g
-				v += (sin(TAU * lerpf(160.0, 60.0, minf(tt / 0.1, 1.0)) * tt) * 0.8 + rng.randf_range(-0.3, 0.3)) * exp(-tt * 25.0)
-		s[i] = v * 0.8
 	return _wav(s)

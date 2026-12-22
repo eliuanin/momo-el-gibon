@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.8"
+const VERSION := "1.9"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -540,6 +540,8 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 		var vol: float = Musica.VOL_PERFECTO[capa]
 		sfx.play("snap", 1.0, -4.0)
 		sfx.play("pluck%d" % capa, pow(2.0, (nota - 69) / 12.0), linear_to_db(vol))
+		# Toque de madera del agarre, debajo del pluck y afinado al acorde.
+		sfx.play("madera", pow(2.0, (musica.nota_bien(racha) - Sfx.NOTA_MADERA) / 12.0), -6.0)
 		musica.perfecto(compas + roundf(duracion * bpm / 60.0), racha, nota, vol)
 		if racha >= RACHA_TENSA:
 			lineas = 1.0  # líneas de velocidad en los bordes
@@ -848,7 +850,8 @@ func _animar_caida(delta: float) -> void:
 			rebotes += 1
 			vel_caida = Vector3(vel_caida.x * 0.5, -vel_caida.y * (0.45 if rebotes == 1 else 0.3), vel_caida.z * 0.4)
 			giro_caida *= 0.5
-			sfx.play("boing", 1.0 + 0.15 * rebotes)
+			sfx.play("golpe_piso", 1.0 + 0.1 * rebotes, 3.0)
+			sfx.play("boing", 1.0 + 0.15 * rebotes, -5.0)
 		else:
 			_terminar()
 
@@ -1001,8 +1004,8 @@ func _animar_comido(delta: float) -> void:
 		vel_caida = Vector3(-b.lado * 2.2, 5.5, -1.0)
 		giro_caida = Vector3(-10.0, 0.0, -b.lado * 6.0)
 		rebotes = 0
-		sfx.play("aire", 1.6)
-		sfx.play("boing", 0.7)
+		sfx.play("ptui", 1.0, 5.0)
+		sfx.play("boing", 0.7, -5.0)
 		_feedback("¡PTUI!", Color(0.6, 1.0, 0.4), 1.0)
 
 
@@ -1443,6 +1446,8 @@ func _actualizar_racha(delta: float) -> void:
 	var brilla := estado == Estado.BALANCEO and perfectos_seguidos >= PERFECTOS_BRILLO
 	if brillaba and not brilla:
 		chispas.restart()  # la estela se corta seca
+	if brilla and not brillaba:
+		sfx.play("grito_brillo", 1.0, -2.0)
 	brillaba = brilla
 	chispas.emitting = brilla
 
@@ -1894,7 +1899,8 @@ func _cachetazo(lado: int) -> void:
 		# Slap de conga seco al frente + "plop" de mono, afinados a la canción.
 		musica.duck()
 		var nota := musica.nota_cachetazo()
-		sfx.play("slap", pow(2.0, (nota - 57) / 12.0), 3.0)
+		sfx.play("slap", pow(2.0, (nota - 57) / 12.0), 0.0)
+		sfx.play("cachetazo", 1.0, 3.0)
 		var nota_plop := nota + (19 if racha >= RACHA_MEDIA else 12)  # quinta/octava arriba
 		get_tree().create_timer(0.05, false).timeout.connect(func(): sfx.play("plop", pow(2.0, (nota_plop - 69) / 12.0), -5.0))
 		get_tree().create_timer(0.14, false).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10), -6.0))
