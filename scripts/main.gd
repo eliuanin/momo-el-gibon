@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.7.1"
+const VERSION := "1.7.2"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -97,6 +97,7 @@ const TORMENTA_VENTANA := 0.65  # con lluvia las ramas resbalan: ventana más ch
 const RACHA_MEDIA := 5  # la música suma bongós y clave
 const RACHA_TENSA := 10  # la música se pone tensa
 const VISTA_ADELANTE := 70.0
+const PERFECTOS_BRILLO := 10  # perfectos seguidos para que Momo brille
 const RACHA_PALPITO := 3  # desde esta racha cada Perfecto hace latir la pantalla
 const CICLO_DIA_M := 500.0  # metros para una vuelta entera noche → día → noche
 const BORRAR_ATRAS := 25.0
@@ -110,6 +111,7 @@ var p0 := 0.0  # desde qué punto del balanceo arranca (el primero arranca a la 
 var bpm := BPM_INICIO
 var impulso := 0
 var racha := 0  # agarres seguidos sin errores (Perfecto o Bien)
+var perfectos_seguidos := 0  # racha aparte de la de la banana: un Bien también la corta
 var errores_rama := 0  # toques antes de tiempo en este balanceo
 var error_rama_anterior := false  # hubo toque antes de tiempo en el balanceo anterior
 var distancia := 0.0
@@ -158,6 +160,7 @@ var casi_t := -1.0  # tiempo desde el último agarre "casi" (< 0: no hay resbal�
 var casi_anterior := false  # el agarre anterior también fue "casi"
 var fov_base := FOV_NORMAL
 var racha_antes := 0
+var brillaba := false  # si Momo venía brillando en el cuadro anterior
 var lineas := 0.0  # líneas de velocidad en los bordes (racha de 10)
 var brillo_t := 0.0  # brillito del PERFECTO en el punto de agarre
 var brillo_pos := Vector3.ZERO
@@ -481,6 +484,7 @@ func _agarrar_casi(temprano: bool) -> void:
 		_caer(texto)
 		return
 	racha = 0
+	perfectos_seguidos = 0
 	impulso = 0
 	sfx.play("raspon")
 	musica.envion_perdido()
@@ -502,6 +506,7 @@ func _toque_errado() -> void:
 	if perdonar or actual <= 1:
 		errores_rama += 1
 		racha = 0
+		perfectos_seguidos = 0
 		_feedback("¡AL AIRE! Racha perdida", Color(1.0, 0.45, 0.35))
 	else:
 		_caer("¡TE APURASTE!")
@@ -515,6 +520,7 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	elif perfecto:
 		impulso = mini(impulso + 1, IMPULSO_MAX)
 		racha += 1
+		perfectos_seguidos += 1
 		# Snap brillante + pluck de sinte con la nota del arpegio sobre el acorde de la
 		# música; la música lo repite en eco (corcheas) hasta el próximo agarre.
 		var nota := musica.nota_perfecto(racha)
@@ -537,6 +543,7 @@ func _agarrar(perfecto: bool, casi := false) -> void:
 	else:
 		impulso = 0
 		racha += 1
+		perfectos_seguidos = 0
 		_feedback("BIEN", Color(0.7, 0.9, 1.0), 0.6, true)
 	if not perfecto and not casi:
 		# BIEN: golpe de conga apagado, afinado a un tono del acorde.
@@ -783,6 +790,7 @@ func _caer(motivo := "¡TARDE!") -> void:
 	_soltar_casco(costado)
 	impulso = 0
 	racha = 0
+	perfectos_seguidos = 0
 	sfx.play("caida")
 	_feedback(motivo, Color(1.0, 0.45, 0.35))
 
@@ -932,6 +940,7 @@ func _comido(b: Bicho) -> void:
 	tiempo_comido = 0.0
 	estado = Estado.CAYENDO
 	racha = 0
+	perfectos_seguidos = 0
 	combo = 0
 	motivo_fin = "¡Al cocodrilo!"
 	_soltar_casco(-b.lado)
@@ -1295,7 +1304,7 @@ func _crear_lluvia() -> void:
 	add_child(salpicadura)
 
 
-## Estela de chispas que deja Momo cuando está en racha.
+## Estela de chispas que deja Momo cuando brilla (10 perfectos seguidos).
 func _crear_chispas() -> void:
 	chispas = CPUParticles3D.new()
 	var q := QuadMesh.new()
@@ -1320,7 +1329,7 @@ func _crear_chispas() -> void:
 	chispas.initial_velocity_max = 1.4
 	chispas.gravity = Vector3(0, -2.0, 0)
 	chispas.scale_amount_min = 0.6
-	chispas.scale_amount_max = 1.4
+	chispas.scale_amount_max = 2.6
 	var rampa := Gradient.new()
 	rampa.set_color(0, Color(1.0, 0.95, 0.5, 1.0))
 	rampa.set_color(1, Color(1.0, 0.35, 0.05, 0.0))
@@ -1385,7 +1394,6 @@ func _actualizar_racha(delta: float) -> void:
 		if flash_cuadros > 0:
 			destello.color = Color(0.9, 0.93, 1.0, 0.7)  # relámpago: flash fuerte 2 cuadros
 			flash_cuadros -= 1
-	var en_racha := estado == Estado.BALANCEO and racha >= RACHA_MEDIA
 	if racha > racha_antes:
 		banana_salto = 1.0
 	elif racha < racha_antes and racha_antes > 0:
@@ -1395,11 +1403,14 @@ func _actualizar_racha(delta: float) -> void:
 	if racha < racha_antes:
 		musica.cortar_eco()  # el eco del perfecto se apaga suave
 	if racha_antes >= RACHA_MEDIA and racha < racha_antes:
-		chispas.restart()  # la estela se corta seca
 		lineas = 0.0
 	racha_antes = racha
-	chispas.emitting = en_racha
-	chispas.scale_amount_max = 2.6 if racha >= RACHA_TENSA else 1.9
+	# Momo brilla con 10 perfectos seguidos y deja de brillar con cualquier otro agarre.
+	var brilla := estado == Estado.BALANCEO and perfectos_seguidos >= PERFECTOS_BRILLO
+	if brillaba and not brilla:
+		chispas.restart()  # la estela se corta seca
+	brillaba = brilla
+	chispas.emitting = brilla
 
 
 # ---------------------------------------------------------------- Cámara
