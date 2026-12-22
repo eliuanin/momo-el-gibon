@@ -50,7 +50,7 @@ Se juega con **toques**, nunca manteniendo. Momo se balancea solo; vos marcás c
 - **Eventos** (el primero a los 120 m, después cada 150 a 260 m, duran 22 ramas):
   - Tormenta tropical: lluvia, relámpagos con trueno, nubes que tapan la luna, y las ramas resbalan (la ventana para tocar es un 25 % más chica).
   - Apagón de luciérnagas: la selva queda a oscuras y se ilumina un instante en cada pulso. Los bichos brillan en la oscuridad.
-- Puntaje = metros × multiplicador del combo. Sonidos generados por código y récord guardado.
+- Puntaje = metros × multiplicador del combo. Sonidos de `sonidos/` y por código, y récord guardado.
 
 ## Próximos pasos (ver `docs/MECANICAS.md`)
 
@@ -65,7 +65,8 @@ scripts/main.gd      juego: ritmo, balanceo, mundo, cámara, HUD
 scripts/momo.gd      modelo de Momo
 scripts/bicho.gd     bichos: tocón, aviso, salida y reacción al cachetazo
 scripts/ps1.gd       materiales, texturas 16×16 y mallas low-poly
-scripts/sfx.gd       sonidos generados por código
+scripts/sfx.gd       efectos de sonido: los .wav de sonidos/ y los generados por código
+sonidos/             efectos grabados, hechos con earshot (.wav)
 scripts/musica.gd    música hard bounce pegada al ritmo y avisos de sonido
 shaders/rayo.gdshader rayos de luz de luna
 shaders/ps1.gdshader look PS1 de todos los objetos

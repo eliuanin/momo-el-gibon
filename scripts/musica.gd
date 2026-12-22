@@ -507,14 +507,14 @@ func _armar_muestras() -> void:
 	_muestras["aviso_der"] = _bloque(1250.0)
 	_muestras["silbido_izq"] = _silbido(900.0)
 	_muestras["silbido_der"] = _silbido(1500.0)
-	_muestras["hojas"] = _hojas()
-	_muestras["zumbido"] = _zumbido()
-	_muestras["grunido"] = _grunido()
+	_muestras["hojas"] = _archivo("hojas")
+	_muestras["zumbido"] = _archivo("zumbido")
+	_muestras["grunido"] = _archivo("grunido")
 	_muestras["chiflido"] = _chiflido()
 	_muestras["orangutan"] = _orangutan(105.0, 7)
 	_muestras["orangutan_b"] = _orangutan(82.0, 8)
-	_muestras["risotada"] = _risotada()
-	_muestras["rafaga"] = _rafaga()
+	_muestras["risotada"] = _archivo("risotada")
+	_muestras["rafaga"] = _archivo("rafaga")
 	_muestras["tambor_guia"] = _tambor_guia()
 	for b in BAJOS:
 		_muestras["bajo_%d" % b] = _bajo(_hz(b))
@@ -673,30 +673,6 @@ func _silbido(f: float) -> PackedFloat32Array:
 	return b
 
 
-## Zumbido de abejas (aviso de trampa y castigo al cachetear el panal).
-func _zumbido() -> PackedFloat32Array:
-	var b := _buffer(0.5)
-	for i in b.size():
-		var t := i / RATE
-		var f := 220.0 + 25.0 * sin(TAU * 7.0 * t)
-		var saw := fmod(f * t, 1.0) * 2.0 - 1.0
-		var env := minf(t * 30.0, 1.0) * clampf((0.5 - t) / 0.15, 0.0, 1.0)
-		b[i] = saw * 0.5 * env * (0.7 + 0.3 * sin(TAU * 23.0 * t))
-	return b
-
-
-## "Frrsh" de hojas (aviso de que va a salir un bicho).
-func _hojas() -> PackedFloat32Array:
-	var b := _buffer(0.35)
-	var prev := 0.0
-	for i in b.size():
-		var t := float(i) / b.size()
-		var x := _rng.randf_range(-1.0, 1.0)
-		b[i] = (x - prev * 0.6) * sin(PI * t) * (0.6 + 0.4 * sin(t * 60.0)) * 0.7
-		prev = x
-	return b
-
-
 ## Tambor guía del Ritmo de Tambores: golpe seco, con cuerpo y ataque claro.
 func _tambor_guia() -> PackedFloat32Array:
 	var b := _buffer(0.2)
@@ -712,23 +688,6 @@ func _tambor_guia() -> PackedFloat32Array:
 	return b
 
 
-## Ráfaga de viento: ruido filtrado que crece y se va, con silbido suave.
-func _rafaga() -> PackedFloat32Array:
-	var b := _buffer(2.4)
-	var lp := 0.0
-	var lp2 := 0.0
-	var fase := 0.0
-	for i in b.size():
-		var t := float(i) / b.size()
-		var env := pow(sin(PI * t), 1.5)
-		var corte := 0.02 + 0.08 * env
-		lp += corte * (_rng.randf_range(-1.0, 1.0) - lp)
-		lp2 += corte * (lp - lp2)
-		fase += TAU * lerpf(380.0, 620.0, env) / RATE
-		b[i] = (lp2 * 9.0 + sin(fase) * 0.06 * env) * env * 0.8
-	return b
-
-
 func _bongo(f: float) -> PackedFloat32Array:
 	var b := _buffer(0.15)
 	var fase := 0.0
@@ -736,28 +695,6 @@ func _bongo(f: float) -> PackedFloat32Array:
 		var t := i / RATE
 		fase += TAU * f * (1.0 + 0.3 * exp(-t * 40.0)) / RATE
 		b[i] = (sin(fase) + 0.3 * _rng.randf_range(-1.0, 1.0) * exp(-t * 80.0)) * exp(-t * 25.0)
-	return b
-
-
-## Gruñido de cocodrilo: grave, áspero y con un "clac" de mandíbula al final.
-func _grunido() -> PackedFloat32Array:
-	var b := _buffer(0.4)  # corto y seco
-	var fase := 0.0
-	var prev := 0.0
-	for i in b.size():
-		var t := i / RATE
-		var hz := lerpf(95.0, 72.0, t / 0.4)
-		fase += hz / RATE
-		var sierra := 2.0 * fposmod(fase, 1.0) - 1.0
-		var aspero := 0.55 + 0.45 * sin(TAU * 23.0 * t)  # vibra como garganta
-		var env := minf(t / 0.015, 1.0) * clampf((0.38 - t) / 0.12, 0.0, 1.0)
-		var x := _rng.randf_range(-1.0, 1.0)
-		var v := _saturar((sierra * 0.8 + x * 0.25) * aspero * env, 2.5)
-		if t > 0.58:  # clac
-			var tc := t - 0.58
-			v += (x - prev) * exp(-tc * 90.0) * 1.2
-		prev = x
-		b[i] = v * 0.7
 	return b
 
 
@@ -859,20 +796,6 @@ func _chiflido() -> PackedFloat32Array:
 	return b
 
 
-## Risotada de mono: "ja-ja-ja-ja" agudo y nasal que baja.
-func _risotada() -> PackedFloat32Array:
-	var b := _buffer(0.6)
-	var fase := 0.0
-	for i in b.size():
-		var t := i / RATE
-		var golpe := fposmod(t, 0.12) / 0.12
-		var hz := lerpf(950.0, 650.0, t / 0.6) * (1.0 + 0.15 * (1.0 - golpe))
-		fase += TAU * hz / RATE
-		var env := sin(PI * minf(golpe * 1.4, 1.0)) * (1.0 - t / 0.6 * 0.5)
-		b[i] = (sin(fase) + 0.4 * sin(fase * 2.0) + 0.2 * sin(fase * 3.0)) * env * 0.4
-	return b
-
-
 ## Mono aullando (como los gibones): "uuu-ÚUP" que sube y se acelera, con vibrato.
 func _aullido(f: float) -> PackedFloat32Array:
 	var b := _buffer(0.75)
@@ -931,6 +854,16 @@ func _orangutan(f: float, semilla: int) -> PackedFloat32Array:
 		y1 = y
 		b[i] = tanh((y * 1.6 + x * 0.35) * 2.2) * 0.85
 	return b
+
+
+## Sonido grabado de `sonidos/` (mono, 16 bits, a RATE) para la mezcla.
+static func _archivo(nombre: String) -> PackedFloat32Array:
+	var w: AudioStreamWAV = load("res://sonidos/%s.wav" % nombre)
+	var o := PackedFloat32Array()
+	o.resize(w.data.size() / 2)
+	for i in o.size():
+		o[i] = w.data.decode_s16(i * 2) / 32768.0
+	return o
 
 
 static func _transponer(m: PackedFloat32Array, factor: float) -> PackedFloat32Array:
