@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.9"
+const VERSION := "1.10"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -155,6 +155,7 @@ var rayo_t := 0.0
 var proximo_rayo := 2.0
 var lluvia: CPUParticles3D
 var mat_cielo: ShaderMaterial
+var fondo: Fondo  # selva lejana en capas
 var tiempo_fin := 0.0
 var autoplay := false
 var z_inicio := 0.0
@@ -312,6 +313,8 @@ func _ready() -> void:
 	mat_cielo.shader = preload("res://shaders/sky.gdshader")
 	cielo.material_override = mat_cielo
 	cam.add_child(cielo)
+	fondo = Fondo.new()
+	add_child(fondo)
 
 	# Primeras ramas: la 0 queda atrás, Momo arranca colgado de la 1.
 	var z := 2.0
@@ -674,6 +677,8 @@ func _process(delta: float) -> void:
 	_actualizar_musica(delta)
 	_actualizar_evento(delta)
 	_actualizar_camara(delta)
+	fondo.seguir(cam.position.z)
+	RenderingServer.global_shader_parameter_set("momo_pos", momo.position)
 	_actualizar_escenario(delta)
 	_actualizar_hud(delta)
 
@@ -1234,6 +1239,10 @@ func _actualizar_evento(delta: float) -> void:
 	mat_cielo.set_shader_parameter("nubes", nubes)
 	mat_cielo.set_shader_parameter("top_color", base.cielo)
 	mat_cielo.set_shader_parameter("dia", dia)
+	fondo.pintar(base.cielo, brillo)
+	# Nublado o en el apagón no hay sol ni luna que hagan sombra.
+	var tapado := m if evento_visual == Evento.TORMENTA or evento_visual == Evento.APAGON else 0.0
+	RenderingServer.global_shader_parameter_set("luz_directa", 1.0 - tapado)
 	# En el apagón se apagan las luciérnagas; de día tampoco se ven.
 	var ver_luciernagas := not (evento_visual == Evento.APAGON and m > 0.5) and dia < 0.5
 	if ver_luciernagas != _luciernagas_visibles:

@@ -7,6 +7,7 @@ class_name Selva
 const ANCHO := 24.0  # el piso va de -ANCHO a +ANCHO en X
 const PASO_X := 1.2
 const RIO_ANCHO := 1.1  # medio ancho del agua
+const HACIA_LUZ := Vector3(0.45, 1.0, -0.35)  # igual que en ps1.gdshader
 
 # Paletas (se varía el brillo cara por cara para que quede manchado, como las láminas).
 const VERDES := [Color(0.27, 0.74, 0.30), Color(0.19, 0.61, 0.27), Color(0.35, 0.81, 0.34), Color(0.16, 0.51, 0.32)]
@@ -37,6 +38,9 @@ static func crear_materiales() -> void:
 	mat_rayo = ShaderMaterial.new()
 	mat_rayo.shader = preload("res://shaders/rayo.gdshader")
 	mat_agua = PS1.mat(Color(0.22, 0.40, 0.80), "agua", Vector2(0.5, 0.5), true)
+	for m: ShaderMaterial in [mat_piso, mat_verde, mat_madera, mat_piedra, mat_flor, mat_agua]:
+		m.set_shader_parameter("recibe_sombra", true)
+		m.set_shader_parameter("hojas", PS1.textura_hojas())
 
 
 ## Centro del río para cada Z: serpentea despacio por debajo del camino de Momo.
@@ -213,13 +217,15 @@ static func _vegetacion(nodo: Node3D, z0: float, z1: float, rama: Vector3, lado:
 				_agregar(flores, "cil", _xf(hp + Vector3(0, alto_h * 0.5, 0), Vector3(0.04, alto_h, 0.04), 0.0), Color(0.92, 0.88, 0.80), rng)
 				_agregar(flores, "esf", _xf(hp + Vector3(0, alto_h, 0), Vector3(0.14, 0.07, 0.14), 0.0), _de(HONGOS, rng), rng)
 
-	# 5d) Rayos de luz de luna que bajan entre las copas (a los costados).
+	# 5d) Rayos de luna o de sol que bajan entre las copas, de a manojos y todos con la
+	# misma inclinación. A los costados: a la altura de Momo no cruzan el centro.
 	if rng.randf() < 0.5:
-		var s := -1 if rng.randf() < 0.5 else 1
-		var x := s * rng.randf_range(2.5, 7.0)
+		var x := rng.randf_range(-9.0, -4.8) if rng.randf() < 0.5 else rng.randf_range(0.5, 5.0)
 		var z := rng.randf_range(z1 - zc, z0 - zc)
-		var b := Basis(Vector3.FORWARD, 0.25 * s) * Basis(Vector3.RIGHT, -0.2)
-		_agregar(rayos, "caja", Transform3D(b.scaled_local(Vector3(rng.randf_range(0.5, 1.0), 9.0, 0.15)), Vector3(x, 4.0, z)), Color.WHITE, rng)
+		for k in rng.randi_range(2, 4):
+			_rayo(rayos, Vector3(x, 0, z), rng.randf_range(0.3, 1.1))
+			x += rng.randf_range(0.5, 1.1)
+			z += rng.randf_range(-0.4, 0.4)
 
 	# 6) Tronco caído de vez en cuando.
 	if rng.randf() < 0.6:
@@ -268,6 +274,34 @@ static func _arbol(verde: Malla, madera: Malla, base: Vector3, alto: float, radi
 		var off := Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-0.4, 0.5), rng.randf_range(-1.2, 1.2))
 		var rr := r * rng.randf_range(0.6, 1.0)
 		_agregar(verde, "esf", _xf(top + off, Vector3(rr * 1.2, rr * 0.55, rr), rng.randf() * TAU), _de(VERDES, rng), rng)
+
+
+## Selva lejana (fondo.gd): una hilera de árboles de `-ancho` a `ancho`, más baja en el
+## medio para que se vea el cielo. Solo siluetas: pocas caras y sin textura.
+static func capa_lejana(nodo: Node3D, ancho: float, alto: float, mat: Material, rng: RandomNumberGenerator) -> void:
+	var st := _st()
+	var x := -ancho
+	while x < ancho:
+		var h := alto * rng.randf_range(0.65, 1.1) * lerpf(0.75, 1.0, smoothstep(4.0, 30.0, absf(x)))
+		var base := Vector3(x, 0, rng.randf_range(-3.0, 3.0))
+		_agregar(st, "cil_fino", _xf(base + Vector3(0, h * 0.5, 0), Vector3(alto * 0.04, h, alto * 0.04), 0.0), Color(0.8, 0.85, 0.85), rng)
+		for k in 3:
+			var r := alto * rng.randf_range(0.16, 0.26)
+			var off := Vector3(rng.randf_range(-r, r), h - r * 0.7 * k, 0)
+			_agregar(st, "esf", _xf(base + off, Vector3(r * 1.3, r * 0.7, r), rng.randf() * TAU), Color(0.85, 0.98, 0.9), rng)
+		x += alto * rng.randf_range(0.2, 0.45)
+	_cerrar(nodo, st, mat)
+
+
+## Un rayo: franja plana desde el piso hasta las copas. UV.x cruza el ancho, UV.y sube.
+static func _rayo(st: Malla, p: Vector3, ancho: float) -> void:
+	var a := p - Vector3(ancho * 0.5, 0, 0)
+	var b := p + Vector3(ancho * 0.5, 0, 0)
+	var sube := HACIA_LUZ * 9.0
+	st.v.append_array(PackedVector3Array([a, a + sube, b, b, a + sube, b + sube]))
+	st.uv.append_array(PackedVector2Array([Vector2(0, 0), Vector2(0, 1), Vector2(1, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 1)]))
+	for k in 6:
+		st.col.append(Color.WHITE)
 
 
 static func _helecho(st: Malla, p: Vector3, tam: float, rng: RandomNumberGenerator) -> void:

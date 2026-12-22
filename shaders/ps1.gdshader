@@ -2,6 +2,7 @@
 // - Vértices redondeados a la grilla de 320×240 (temblor típico).
 // - Texturas 16×16 sin filtrar con mapeo afín (se deforman con la perspectiva).
 // - Sombreado plano por cara (una luz direccional + ambiente).
+// - Sombra de las hojas y de Momo, proyectada desde el sol o la luna.
 // - Niebla por distancia hacia fog_color.
 // - Color cuantizado a 15 bits con dithering Bayer 4×4.
 shader_type spatial;
@@ -13,6 +14,8 @@ global uniform float fog_far;
 global uniform vec3 light_dir;
 global uniform vec4 light_color;
 global uniform float ambient;
+global uniform float luz_directa;  // 1 = despejado, 0 = nublado o a oscuras: sin sombras
+global uniform vec3 momo_pos;
 
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D tex : source_color, filter_nearest, repeat_enable, hint_default_white;
@@ -26,16 +29,25 @@ uniform bool use_fog = true;
 uniform bool vertex_color = false;
 // Menos de 1: transparencia con tramado (como en PS1), para rayos de luz.
 uniform float alpha = 1.0;
+// true: le cae encima la sombra de las hojas y la de Momo (la selva; Momo y los
+// bichos no, para que se vean siempre claros).
+uniform bool recibe_sombra = false;
+uniform sampler2D hojas : filter_linear, repeat_enable, hint_default_black;
 uniform vec2 snap_res = vec2(320.0, 240.0);
 
 varying vec3 uv_affine;
 varying vec2 uv_persp;
+varying vec3 mundo;
+
+// Hacia el sol o la luna, para las sombras y los rayos (más alto que en el cielo,
+// así las sombras no quedan larguísimas). Selva.HACIA_LUZ usa el mismo valor.
+const vec3 HACIA_LUZ = vec3(0.45, 1.0, -0.35);
 
 void vertex() {
+	mundo = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec2 uv = UV * uv_scale;
 	if (world_uv) {
-		vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-		uv = wp.xz * uv_scale;
+		uv = mundo.xz * uv_scale;
 	}
 	vec4 clip = PROJECTION_MATRIX * MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	// Snap a píxel entero.
@@ -79,9 +91,26 @@ void fragment() {
 		col *= vec3(ambient) + to_linear(light_color.rgb) * diff * (1.0 - ambient);
 	}
 
+	if (recibe_sombra) {
+		// Sombra de las hojas: manchas de luz y sombra que caen en diagonal sobre todo
+		// lo que está debajo de las copas.
+		vec2 suelo = mundo.xz - HACIA_LUZ.xz * mundo.y;
+		float sombra = smoothstep(0.35, 0.65, texture(hojas, suelo * 0.07).r);
+		float bajo_copa = 1.0 - smoothstep(5.0, 8.0, mundo.y);
+		// Sombra redonda de Momo: más chica y marcada cuanto más cerca está del piso.
+		float alto = momo_pos.y - mundo.y;
+		float radio = 0.55 + 0.08 * alto;
+		float de_momo = 1.0 - smoothstep(radio * 0.4, radio, distance(mundo.xz, momo_pos.xz - HACIA_LUZ.xz * alto * 0.15));
+		de_momo *= step(0.8, alto) * 0.75;
+		float luz_hojas = mix(1.0, mix(1.9, 0.85, sombra), bajo_copa * luz_directa);
+		luz_hojas *= 1.0 - de_momo * mix(0.4, 1.0, luz_directa);
+		col *= luz_hojas;
+	}
+
 	if (use_fog) {
 		float f = clamp((length(VERTEX) - fog_near) / (fog_far - fog_near), 0.0, 1.0);
-		col = mix(col, to_linear(fog_color.rgb), f);
+		// fog_color ya llega en lineal (Godot convierte los colores globales).
+		col = mix(col, fog_color.rgb, f);
 	}
 
 	// 15 bits (5 por canal) con dithering ordenado.
