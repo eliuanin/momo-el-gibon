@@ -3,12 +3,11 @@ extends Node
 ## Controles para celular (v1.12): los mismos del teclado, pero con los dedos.
 ## Jugando, la pantalla se parte en cuatro: arriba izquierda / derecha agarra la rama,
 ## abajo izquierda / derecha cachetea. Los toques se convierten en las mismas acciones
-## que las teclas (mano_izq, cachete_der, etc.), así el juego es uno solo. Las franjas
-## negras de los costados también cuentan.
+## que las teclas (mano_izq, cachete_der, etc.), así el juego es uno solo.
 ## Se prende solo en un celular o con el primer toque, y se apaga al usar una tecla.
 
-const MITAD := Vector2(160, 120)
-const BOTON_PAUSA := Rect2(151, 3, 18, 16)
+# Los botones de los menús van en un cuadro de 320×240 centrado (main.gd: margen).
+const PAUSA_TAM := Vector2(18, 16)
 const BOTON_TIENDA := Rect2(66, 206, 90, 24)
 const BOTON_RANKING := Rect2(164, 206, 90, 24)
 const BOTON_RANKING_FIN := Rect2(115, 206, 90, 24)
@@ -38,7 +37,14 @@ func _init(p_juego) -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if not _detectado:
 		_detectado = true
-		activo = OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios")
+		activo = es_celular()
+
+
+## Celular o tablet, instalado o en el navegador (el iPad se hace pasar por una Mac).
+static func es_celular() -> bool:
+	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
+		return true
+	return OS.has_feature("web_macos") and int(JavaScriptBridge.eval("navigator.maxTouchPoints || 0", true)) > 1
 
 
 func _notification(what: int) -> void:
@@ -77,12 +83,12 @@ func _apoyar(dedo: int, p: Vector2) -> void:
 	if juego.pausa.pausado:
 		_tocar_en_pausa(dedo, p)
 	elif juego.se_puede_pausar():  # jugando
-		if BOTON_PAUSA.grow(8.0).has_point(p):
+		if _boton_pausa().grow(8.0).has_point(p):
 			juego.pausa.pausar()
 		else:
 			_apretar(dedo, _zona(p))
 	elif juego.ingresando_tag:
-		_tocar_tag(dedo, p)
+		_tocar_tag(dedo, p - juego.margen)
 	else:
 		# En los menús vale al levantar el dedo: recién ahí el navegador deja sonar la música.
 		_menu[dedo] = juego.estado
@@ -101,11 +107,15 @@ func _levantar(dedo: int, p: Vector2, cancelado: bool) -> void:
 		var mismo: bool = _menu[dedo] == juego.estado
 		_menu.erase(dedo)
 		if mismo and not cancelado and not juego.ingresando_tag:
-			_tocar_menu(p)
+			_tocar_menu(p - juego.margen)
+
+
+func _boton_pausa() -> Rect2:
+	return Rect2(Vector2(roundf((juego.pant.x - PAUSA_TAM.x) * 0.5), 3), PAUSA_TAM)
 
 
 func _zona(p: Vector2) -> String:
-	return ("mano_" if p.y < MITAD.y else "cachete_") + ("izq" if p.x < MITAD.x else "der")
+	return ("mano_" if p.y < juego.pant.y * 0.5 else "cachete_") + ("izq" if p.x < juego.pant.x * 0.5 else "der")
 
 
 func _apretar(dedo: int, accion: String) -> void:
@@ -220,18 +230,20 @@ func dibujar_ranking(ci: CanvasItem) -> void:
 
 ## Jugando: el botón de pausa y, en las primeras ramas, para qué es cada zona.
 func dibujar_juego(ci: CanvasItem) -> void:
-	ci.draw_rect(BOTON_PAUSA, Color(0.02, 0.02, 0.08, 0.55))
-	for x in [156, 161]:
-		ci.draw_rect(Rect2(x, 7, 3, 8), Color(1, 1, 1, 0.85))
+	var pausa := _boton_pausa()
+	ci.draw_rect(pausa, Color(0.02, 0.02, 0.08, 0.55))
+	for x in [5, 10]:
+		ci.draw_rect(Rect2(pausa.position + Vector2(x, 4), Vector2(3, 8)), Color(1, 1, 1, 0.85))
 	var a := clampf(float(GUIA_AGARRES - juego.agarres_total), 0.0, 1.0)
 	if a <= 0.0:
 		return
+	var medio := roundf(juego.pant.y * 0.5)
 	for lado in [-1, 1]:
-		var borde := 0.0 if lado < 0 else 320.0
-		ci.draw_line(Vector2(borde, MITAD.y), Vector2(borde - 74.0 * lado, MITAD.y), Color(1, 1, 1, 0.6 * a), 1.0)
-		var x := 38.0 if lado < 0 else 282.0
-		_texto(ci, "AGARRAR", x, 114, 9, Color(0.45, 0.8, 1.0, a) if lado < 0 else Color(1.0, 0.6, 0.2, a))
-		_texto(ci, "CACHETAZO", x, 133, 9, Color(1.0, 0.45, 0.35, a))
+		var borde: float = 0.0 if lado < 0 else juego.pant.x
+		ci.draw_line(Vector2(borde, medio), Vector2(borde - 74.0 * lado, medio), Color(1, 1, 1, 0.6 * a), 1.0)
+		var x: float = borde - 38.0 * lado
+		_texto(ci, "AGARRAR", x, medio - 6, 9, Color(0.45, 0.8, 1.0, a) if lado < 0 else Color(1.0, 0.6, 0.2, a))
+		_texto(ci, "CACHETAZO", x, medio + 13, 9, Color(1.0, 0.45, 0.35, a))
 
 
 func boton(ci: CanvasItem, caja: Rect2, texto: String, fondo := Color(0.42, 0.25, 0.12)) -> void:

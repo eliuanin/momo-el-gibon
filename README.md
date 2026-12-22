@@ -66,6 +66,7 @@ main.tscn            escena principal (vacía: todo se arma en main.gd)
 scripts/main.gd      juego: ritmo, balanceo, mundo, cámara, HUD
 scripts/momo.gd      modelo de Momo y sus skins
 scripts/sombreros.gd modelos de los sombreros
+scripts/audio_web.gd audio en el celular (lo mezcla el navegador)
 scripts/tactil.gd    controles con los dedos (celular)
 scripts/tienda.gd    tienda: precios, compra, guardado y pantalla
 scripts/bicho.gd     bichos: tocón, aviso, salida y reacción al cachetazo

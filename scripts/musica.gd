@@ -15,6 +15,7 @@ extends Node
 
 const RATE := 22050.0
 const BUFFER := 0.12  # segundos de audio por adelantado
+const ADELANTO_WEB := 0.22  # en el celular: con cuánta anticipación se agenda cada sonido
 const GANANCIA := 0.7  # para que no sature cuando suenan muchas capas juntas
 const BPM_DOBLE_TIEMPO := 95.0  # por debajo, la música va al doble
 
@@ -69,10 +70,22 @@ const CRITICOS := ["grunido", "zumbido"]  # avisos que corren la música (duckin
 var _filtro := 0.0  # 1 = música apagada (pasa-bajos) por un agarre "casi"; baja sola
 var _lp := Vector2.ZERO
 
+# En el celular mezcla el navegador (audio_web.gd): acá solo se agenda.
+var _web
+var _cuando := 0.0  # hora (del audio) del sonido que se está agendando; 0 = ya
+var _reloj := 0.0  # tiempo de juego, y cuánto le lleva el reloj del audio
+var _desfase := 0.0
+var _seg_paso := 0.1
+static var _muestras_hechas := {}  # se arman una sola vez, no en cada partida
+static var _plucks_hechos := {}
+
 
 func _ready() -> void:
 	_rng.seed = 1234
-	_armar_muestras()
+	_muestras = _muestras_hechas
+	_plucks = _plucks_hechos
+	if _muestras.is_empty():
+		_armar_muestras()
 	# Los plucks del eco del PERFECTO se arman todos al cargar: armarlos la primera
 	# vez que suena cada nota hacía un tirón en medio de la partida.
 	for compas in BAJOS.size():
@@ -81,6 +94,14 @@ func _ready() -> void:
 		for nota in [raiz, raiz + iv[1], raiz + iv[2], raiz + 12]:
 			for capa in 3:
 				pluck_nota(capa, nota)
+	_web = AudioWeb.crear()
+	if _web != null:
+		_web.callar()
+		for nombre in _muestras:
+			AudioWeb.cargar_muestras(nombre, _muestras[nombre], RATE)
+		for clave in _plucks:
+			AudioWeb.cargar_muestras("eco_%d" % clave, _plucks[clave], RATE)
+		return
 	var stream := AudioStreamGenerator.new()
 	stream.mix_rate = RATE
 	stream.buffer_length = BUFFER
@@ -92,6 +113,43 @@ func _ready() -> void:
 	_gen = _player.get_stream_playback()
 
 
+func _notification(what: int) -> void:
+	if _web != null and (what == NOTIFICATION_PAUSED or what == NOTIFICATION_UNPAUSED):
+		_web.pausar(what == NOTIFICATION_PAUSED)
+
+
+## Celular: agenda en el navegador lo que toca en los próximos ADELANTO_WEB segundos.
+func _agendar(pulso: float, seg_pulso: float, delta: float) -> void:
+	_web.volumenes((0.6 if tambores else 1.0) * volumen * vol_musica * GANANCIA, 0.85 * vol_efectos * GANANCIA)
+	_reloj += delta
+	_seg_paso = seg_pulso / (4.0 * _factor)
+	var ahora: float = _web.ahora()
+	if ahora < 0.0:
+		return  # el navegador no deja sonar nada hasta el primer toque
+	# El reloj del audio y el del juego se siguen de a poco: un cuadro desparejo no corre
+	# los golpes. Si se separaron mucho (el juego se trabó), se acomodan de una.
+	var d := ahora - _reloj
+	_desfase = d if absf(d - _desfase) > 0.05 else lerpf(_desfase, d, 0.08)
+	var latencia: float = _web.latencia()
+	var cero := _reloj + _desfase - latencia  # hora del audio en que suena `pulso`
+	var hasta := pulso + (ADELANTO_WEB + latencia) / seg_pulso
+	var paso := _paso_de(hasta)
+	if _paso_hecho < 0 or absi(paso - _paso_hecho) > 8:
+		_paso_hecho = paso - 1
+	while paso > _paso_hecho:
+		_paso_hecho += 1
+		_cuando = cero + (float(_paso_hecho - _offset) / (4.0 * _factor) - pulso) * seg_pulso
+		if _cuando > ahora - 0.05:  # si ya pasó, mejor saltearlo que tocarlo tarde
+			_disparar(_paso_hecho)
+	var cuarto := floori(hasta * 4.0)
+	if _aviso_hecho < 0 or absi(cuarto - _aviso_hecho) > 8:
+		_aviso_hecho = cuarto - 1
+	while cuarto > _aviso_hecho:
+		_cuando = cero + ((_aviso_hecho + 1) / 4.0 - pulso) * seg_pulso
+		_revisar_avisos((_aviso_hecho + 1) / 4.0)
+	_cuando = 0.0
+
+
 ## Lo llama main.gd cada cuadro. `pulso`: en qué pulso va el juego (los enteros
 ## son los agarres); `seg_pulso`: cuánto dura un pulso; `intensidad`: 0, 1 o 2.
 func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -> void:
@@ -99,6 +157,9 @@ func actualizar(pulso: float, seg_pulso: float, intensidad: int, delta: float) -
 	volumen = move_toward(volumen, volumen_objetivo, delta * 0.8)
 	_filtro = maxf(_filtro - delta / 0.3, 0.0)
 	_elegir_factor(pulso, 60.0 / seg_pulso)
+	if _web != null:
+		_agendar(pulso, seg_pulso, delta)
+		return
 	if _gen == null:
 		return
 	var libres := _gen.get_frames_available()
@@ -291,7 +352,7 @@ func _revisar_avisos(pj: float) -> void:
 					# Ritmo de Tambores: tambor seco y al frente justo en el agarre,
 					# del lado de la rama; la música se corre para que se escuche limpio.
 					_tocar("tambor_guia", 1.3, 0.6 * lado, true)
-					_duck = 1.0
+					duck()
 		elif q == 2:
 			var prox: int = consulta_avisos.call(_aviso_hecho / 4 + 1).rama
 			if prox != 0:
@@ -338,11 +399,15 @@ static func capa_perfecto(racha: int) -> int:
 ## main.gd avisa un agarre "casi": la música se apaga 0,3 s como si perdieras el envión.
 func envion_perdido() -> void:
 	_filtro = 1.0
+	if _web != null:
+		_web.filtrar()
 
 
 ## Ducking: la música baja un poco ~100 ms para que el golpe o el aviso se entienda.
 func duck() -> void:
 	_duck = 1.0
+	if _web != null:
+		_web.duck(_cuando)
 
 
 ## Nota para el cachetazo: en racha 5+ sigue al riff (se funde con la canción);
@@ -372,11 +437,20 @@ func perfecto(pulso: float, racha: int, nota: int, vol: float) -> void:
 	_eco_capa = capa_perfecto(racha)
 	_eco_vol = vol
 	_eco_fb = 0.55 if racha >= 5 else 0.42
+	if _web != null:
+		var ahora: float = _web.ahora()
+		if ahora >= 0.0:
+			for rep in [1, 2]:
+				_web.tocar("eco_%d" % (capa_perfecto(racha) * 1000 + nota), ahora + rep * 2.0 * _seg_paso, vol * pow(_eco_fb, rep), -0.45 if rep == 1 else 0.45, AudioWeb.Bus.ECO, 1.0)
+		_eco_paso = -1000  # ya quedaron agendados
 
 
 ## Se cortó la racha: no más ecos, y los que suenan se apagan rápido pero sin clic.
 func cortar_eco() -> void:
 	_eco_paso = -1000
+	if _web != null:
+		_web.cortarEco()
+		return
 	for v in _voces:
 		if v.size() > 5:
 			v[5] = v[2] / (0.06 * RATE)  # se apaga en 60 ms
@@ -483,6 +557,11 @@ func pluck_nota(capa: int, nota: int) -> PackedFloat32Array:
 func _tocar(nombre: String, vol: float, paneo := 0.0, es_efecto := false) -> void:
 	var m = _muestras.get(nombre)
 	if m == null:
+		return
+	if _web != null:
+		if es_efecto and nombre in CRITICOS:
+			duck()
+		_web.tocar(nombre, _cuando, vol, paneo, AudioWeb.Bus.EFECTO if es_efecto else AudioWeb.Bus.MUSICA, 1.0)
 		return
 	if _voces.size() > 28:
 		_voces.remove_at(0)

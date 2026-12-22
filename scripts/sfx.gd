@@ -9,6 +9,8 @@ const NOTA_MADERA := 64.5  # nota MIDI a la que suena madera.wav
 
 var _players := {}  # nombre -> una o más tomas del mismo sonido
 var _ultima := {}  # nombre -> última toma que sonó (para no repetirla)
+var _web  # en el celular los toca el navegador (audio_web.gd)
+static var _hechos := {}  # nombre -> tomas ya armadas (se arman una sola vez)
 var volumen := 1.0  # lo elige el jugador con la ruedita (0..1)
 
 
@@ -21,6 +23,12 @@ func _ready() -> void:
 		lim.pre_gain_db = -1.0
 		lim.release = 0.12
 		AudioServer.add_bus_effect(0, lim)
+	_web = AudioWeb.crear()
+	if not _hechos.is_empty():
+		for nombre in _hechos:
+			for stream in _hechos[nombre].duplicate():
+				_poner(nombre, stream)
+		return
 	# Todo afinado en La para transponerlo a la nota del acorde que suena.
 	_add("conga", _wav(Musica.conga(0)))  # BIEN: golpe sordo
 	_add("slap", _wav(Musica.conga(1)))  # cachetazo: slap de conga
@@ -47,6 +55,9 @@ func play(name: String, pitch := 1.0, ganancia_db := 0.0) -> void:
 	if tomas.size() > 1:
 		i = (_ultima.get(name, 0) + randi_range(1, tomas.size() - 1)) % tomas.size()
 		_ultima[name] = i
+	if _web != null:
+		_web.tocar(tomas[i], 0.0, maxf(volumen, 0.0001) * db_to_linear(ganancia_db), 0.0, AudioWeb.Bus.SFX, pitch)
+		return
 	var p: AudioStreamPlayer = tomas[i]
 	p.pitch_scale = pitch
 	p.volume_db = linear_to_db(maxf(volumen, 0.0001)) + ganancia_db
@@ -54,6 +65,16 @@ func play(name: String, pitch := 1.0, ganancia_db := 0.0) -> void:
 
 
 func _add(name: String, stream: AudioStreamWAV) -> void:
+	_hechos.get_or_add(name, []).append(stream)
+	_poner(name, stream)
+
+
+func _poner(name: String, stream: AudioStreamWAV) -> void:
+	if _web != null:
+		var clave := "sfx_%s_%d" % [name, _players.get(name, []).size()]
+		AudioWeb.cargar_wav(clave, stream)
+		_players.get_or_add(name, []).append(clave)
+		return
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
 	add_child(p)

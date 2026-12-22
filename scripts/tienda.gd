@@ -55,7 +55,7 @@ var _iconos := {"skin": [], "sombrero": []}
 func _init(juego: Node) -> void:
 	_juego = juego
 	visible = false
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	size = Vector2(320, 240)  # main.gd la centra si la pantalla es más grande
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_cargar()
 
@@ -279,7 +279,7 @@ func _process(delta: float) -> void:
 # ---------------------------------------------------------------- Dibujo
 
 func _draw() -> void:
-	draw_rect(Rect2(0, 0, 320, 240), Color(0.03, 0.09, 0.07, 0.9))
+	draw_rect(Rect2(-_juego.margen, _juego.pant), Color(0.03, 0.09, 0.07, 0.9))
 	# Cartel de arriba, con las esmeraldas que tenés.
 	_tablon(Rect2(0, 0, 320, 27))
 	_letras("TIENDA DE MOMO", 10, 19, 14, AMARILLO)
