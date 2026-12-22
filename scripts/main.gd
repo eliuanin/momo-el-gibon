@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.7.1"
+const VERSION := "1.8"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -30,7 +30,14 @@ const RAMA_Y := 5.5
 const ESCALON_Y := 0.25  # ± alternado: 50 cm entre ramas seguidas
 const SEPARACION_MIN := 2.2
 const COLGADO := 0.85  # cuánto cuelga el torso debajo de la mano
-const BAJADA := 0.35  # cuánto baja el péndulo en el medio del balanceo
+const BAJADA := 0.6  # cuánto baja el péndulo en el medio del balanceo
+# Hamaca (v1.8): cómo se mueve el cuerpo colgado de la rama.
+const HAMACA_COSTADO := 0.65  # cuánto se va el cuerpo abajo de la mano (1 = justo abajo)
+const HAMACA_ENVION := 0.5  # 0 = avanza parejo; más = lento en las puntas y rápido abajo
+const HAMACA_CABECEO := 0.6  # radianes: atrás al agarrar, patas para adelante al subir
+const HAMACA_LADEO := 0.42  # radianes: las patas quedan atrás del movimiento
+const HAMACA_GIRO := 0.55  # radianes: gira sobre el brazo que agarra
+const BRAZO_SUELTO := 1.0  # largo del brazo libre mientras pasa por abajo
 const RAMAS_ALTERNADAS_AL_INICIO := 6
 const MISMO_LADO_PROB_INICIO := 0.25  # chance de que la rama repita lado
 const MISMO_LADO_PROB_MAX := 0.45
@@ -460,6 +467,7 @@ func _arrancar() -> void:
 	ultimo_golpe = -100.0
 	bichos_para_destiempo = rng.randi_range(DESTIEMPO_MIN, DESTIEMPO_MAX) - 1
 	_planear_bichos()
+	_acomodar_desde(momo.position, momo.rotation, momo.hand_l.global_position, momo.hand_r.global_position)
 
 
 func _intentar_agarre(lado: int) -> void:
@@ -578,6 +586,12 @@ func _cambiar_de_rama() -> void:
 	musica.fijar_factor(bpm, compas)
 	_revisar_bichos_planeados()
 	_planear_bichos()
+	_acomodar_desde(pos_antes, rot_antes, mano_l_antes, mano_r_antes)
+
+
+## Pasa a la pose del balanceo sin saltos: guarda cuánto difiere de la pose que tenía
+## y esa diferencia se va achicando sola.
+func _acomodar_desde(pos_antes: Vector3, rot_antes: Vector3, mano_l_antes: Vector3, mano_r_antes: Vector3) -> void:
 	# Pose nueva sin transición, y guardamos cuánto difiere de la vieja.
 	_trans_pos = Vector3.ZERO
 	_trans_rot = Vector3.ZERO
@@ -588,7 +602,6 @@ func _cambiar_de_rama() -> void:
 	_trans_pos = pos_antes - momo.position
 	_trans_rot = rot_antes - momo.rotation
 	_trans_rot.x = wrapf(_trans_rot.x, -PI, PI)  # el mortal del Agarre Largo da la vuelta entera
-	_trans_rot.y = 0.0
 	_trans_mano_l = mano_l_antes - momo.hand_l.global_position
 	_trans_mano_r = mano_r_antes - momo.hand_r.global_position
 	agarre_t = 0.0
@@ -655,7 +668,7 @@ func _process(delta: float) -> void:
 ## Momo quieto colgado de la rama actual (pantalla de inicio).
 func _posar_colgado(vaiven: float) -> void:
 	var a: Vector3 = ramas[actual].pos
-	momo.position = Vector3(a.x * 0.5 + vaiven, a.y - COLGADO - BAJADA - 0.22, a.z + vaiven * 0.5)
+	momo.position = Vector3(a.x * HAMACA_COSTADO + vaiven, a.y - COLGADO - BAJADA - 0.22, a.z + vaiven * 0.5)
 	momo.rotation = Vector3(0, 0, -a.x * 0.15)
 	var libre := momo.shoulder_global(-ramas[actual].lado) + Vector3(-0.35 * ramas[actual].lado, -0.9, -0.1)
 	_manos(a, libre, ramas[actual].lado)
@@ -673,17 +686,22 @@ func _posar_balanceo() -> void:
 	var p := lerpf(p0, 1.0, clampf(t / duracion, 0.0, 1.0))
 	var m0 := (prev + a) * 0.5
 	var m1 := (a + b) * 0.5
-	var bajada := BAJADA * (1.0 + 0.12 * impulso)
+	var bajada := BAJADA * (1.0 + 0.05 * impulso)
+	# Todo sale de curvas que empalman con el balanceo siguiente (misma pose y misma
+	# velocidad en p = 0 y p = 1): por eso no hay tirones en el agarre.
+	var hondo := 0.5 - 0.5 * cos(TAU * p)  # 0 en las puntas, 1 abajo de todo
 	var cuerpo := m0.lerp(m1, p)
-	cuerpo.x += a.x * 0.5 * sin(PI * p)
-	cuerpo.y = lerpf(m0.y, m1.y, p) - COLGADO - bajada * sin(PI * p) - 0.22
+	cuerpo.z = lerpf(m0.z, m1.z, p - HAMACA_ENVION * sin(TAU * p) / TAU)
+	cuerpo.x = lerpf(cuerpo.x, a.x * HAMACA_COSTADO, sin(PI * p))
+	cuerpo.y = lerpf(m0.y, m1.y, p) - COLGADO - bajada * hondo - 0.22
 	# Rebote al agarrar: el brazo frena el peso, el cuerpo se hunde un poco,
 	# se inclina hacia adelante y las piernas pegan una patadita.
 	var k_ag := clampf(agarre_t / AGARRE_DURACION, 0.0, 1.0)
 	var rebote := sin(PI * k_ag) * (1.0 - k_ag) * 1.6 if agarre_t < AGARRE_DURACION else 0.0
 	var lado_rama: int = ramas[actual].lado
 	var inclina := 0.0  # inclinación extra hacia el costado (resbalón)
-	var piernas := sin(PI * 2.0 * p) * 0.5 + 0.8 * rebote * (1.6 if racha >= RACHA_PALPITO else 1.0)
+	# Las piernas toman envión: atrás al bajar, patada para adelante al subir.
+	var piernas := 0.6 * sin(TAU * (p - 0.35)) + 0.8 * rebote * (1.6 if racha >= RACHA_PALPITO else 1.0)
 	var casco := Vector3.ZERO
 	if casi_t >= 0.0 and casi_t < CASI_DURACION:
 		# Resbalón: se hunde, se tuerce para el otro lado, patalea y el casco casi
@@ -709,40 +727,52 @@ func _posar_balanceo() -> void:
 		# Prendido fuego: patadita para atrás al soltar la rama y latigazo del casco.
 		piernas -= 0.9 * sin(PI * clampf(p / 0.3, 0.0, 1.0))
 		casco.x = 0.45 * sin(agarre_t * 22.0) * exp(-agarre_t * 7.0)
-	cuerpo.y -= 0.16 * rebote
+	cuerpo.y -= 0.1 * rebote
 	# Viento: Momo inclinado hacia un costado y el casco flameando.
 	inclina += viento_lean
 	casco.z += 0.22 * sin(Time.get_ticks_msec() / 40.0) * (viento_lean / 0.2)
 	momo.position = cuerpo + _trans_pos
-	momo.rotation = Vector3(lerpf(0.25, -0.25, p) + 0.25 * rebote, 0, -a.x * 0.25 * sin(PI * p) + inclina) + _trans_rot
+	var lado_prox: int = ramas[actual + 1].lado
+	var mismo_lado := lado_prox == lado_rama
+	# Cabeceo: recién agarrado el cuerpo queda atrás de la mano; al subir se adelanta.
+	var cabeceo := -HAMACA_CABECEO * cos(TAU * (p - 0.17))
+	# Ladeo y giro: cuelga de una mano y termina colgando de la otra.
+	var ladeo := -HAMACA_LADEO * lado_rama * cos(PI * p)
+	var giro := HAMACA_GIRO * lado_rama * cos(PI * p)
+	if mismo_lado:
+		# Agarra y vuelve a agarrar con la misma mano: el cuerpo no cambia de lado.
+		ladeo *= cos(PI * p)
+		giro = -0.35 * lado_rama * sin(PI * p)
+	# Frenesí: giro de cadera sobrado, para un lado y para el otro en cada rama.
+	if racha >= RACHA_TENSA:
+		giro += 0.25 * sin(PI * p) * (1.0 if actual % 2 == 0 else -1.0)
+	momo.rotation = Vector3(cabeceo + 0.15 * rebote, giro, ladeo + inclina) + _trans_rot
 	momo.legs.rotation.x = piernas
 	momo.legs.scale.x = 1.4 if racha >= RACHA_TENSA else 1.0  # frenesí: piernas abiertas
 	momo.helmet.rotation = casco
-	# Frenesí: giro de cadera sobrado, para un lado y para el otro en cada rama.
-	var giro_extra := 0.25 * sin(PI * p) * (1.0 if actual % 2 == 0 else -1.0) if racha >= RACHA_TENSA else 0.0
-
-	var lado_agarrado: int = ramas[actual].lado
-	if ramas[actual + 1].lado == lado_agarrado:
-		# Próxima rama del mismo lado: la misma mano suelta la rama en la segunda
-		# mitad del balanceo y vuela a agarrar la próxima; la otra cuelga suelta.
-		var k := smoothstep(0.45, 1.0, p)
+	# Brazo suelto: suelta la rama de atrás, cae, pasa por abajo al lado del cuerpo
+	# y recién al final sube para adelante.
+	var lado_libre := -lado_rama
+	var hombro := momo.shoulder_global(lado_libre)
+	var ang := lerpf(-0.9, 1.1, smoothstep(0.1, 0.8, p))  # negativo = atrás
+	if mismo_lado:
+		ang = -0.6 * cos(PI * p)  # queda colgando y se hamaca con el cuerpo
+	var libre := hombro + Vector3(0.3 * lado_libre, -cos(ang), -sin(ang)) * BRAZO_SUELTO
+	if ramas[actual - 1].lado == lado_libre:
+		libre = prev.lerp(libre, smoothstep(0.0, 0.22, p))
+	if mismo_lado:
+		# Próxima rama del mismo lado: la misma mano suelta la rama al final del
+		# balanceo y vuela a agarrar la próxima; la otra cuelga suelta.
+		var k := smoothstep(0.6, 1.0, p)
 		var mano := a.lerp(b, k) + Vector3(0, sin(PI * k) * 0.35, 0)
 		if manotazo > 0.0:
-			mano += Vector3(0.5 * lado_agarrado, 0.3, 0.2) * (manotazo / 0.18)
-		var suelta := momo.shoulder_global(-lado_agarrado) + Vector3(-0.35 * lado_agarrado, -0.9, -0.1)
-		momo.rotation.y = -0.35 * lado_agarrado * sin(PI * p) + giro_extra  # gira un poco hacia la rama
-		_manos(mano, suelta, lado_agarrado)
+			mano += Vector3(0.5 * lado_rama, 0.3, 0.2) * (manotazo / 0.18)
+		_manos(mano, libre, lado_rama)
 		return
-	momo.rotation.y = giro_extra
-
-	# La mano libre se estira hacia la próxima rama a medida que avanza el balanceo.
-	var lado_libre: int = ramas[actual + 1].lado
-	var hombro := momo.shoulder_global(lado_libre)
-	var alcance := lerpf(0.6, (b - hombro).length(), smoothstep(0.3, 1.0, p))
-	var libre := hombro + (b - hombro).normalized() * alcance
+	libre = libre.lerp(b, smoothstep(0.55, 0.98, p))
 	if manotazo > 0.0:
 		libre += Vector3(0.5 * lado_libre, 0.3, 0.2) * (manotazo / 0.18)
-	_manos(a, libre, ramas[actual].lado)
+	_manos(a, libre, lado_rama)
 
 
 func _manos(agarrada: Vector3, libre: Vector3, lado_agarrado: int) -> void:
@@ -751,7 +781,7 @@ func _manos(agarrada: Vector3, libre: Vector3, lado_agarrado: int) -> void:
 		# con el cuerpo girado hacia ese lado.
 		var k := 1.0 - cachete_t / CACHETE_DURACION
 		var giro := sin(PI * k)
-		momo.rotation.y = -0.4 * cachete_lado * giro
+		momo.rotation.y -= 0.4 * cachete_lado * giro
 		var hombro := momo.shoulder_global(-lado_agarrado)
 		var arriba := hombro + Vector3(0.5 * cachete_lado, 0.5, 0.1)
 		libre = arriba.lerp(cachete_obj, smoothstep(0.0, 0.6, k))

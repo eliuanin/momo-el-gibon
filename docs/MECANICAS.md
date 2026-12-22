@@ -467,3 +467,12 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
 - Si pausaste sosteniendo un Agarre Largo, se sigue apretando (y manteniendo) esa misma flecha.
 - En el menú, al perder y en la pantalla del tag no hay pausa: Esc hace lo de siempre.
 - Prueba sin jugar: `-- --autoplay --ritmo --pausas` (12 pausas) y `-- --autoplay --largo --pausa-largo`.
+
+## Hamaca (v1.8)
+Momo parecía que trepaba: iba derecho, casi sin bajar y con las dos manos siempre arriba. Ahora se hamaca:
+- El cuerpo cuelga de la mano que agarra: baja, pasa por abajo rápido y sube frenándose hasta la rama siguiente.
+- Recién agarrado queda atrás de la mano; al subir, las patas van para adelante. También se ladea y gira sobre ese brazo.
+- La mano que suelta cae, pasa por abajo al lado del cuerpo y recién al final sube a buscar la próxima rama.
+- Dos ramas del mismo lado: la misma mano suelta al final y vuela a la próxima; la otra cuelga y se hamaca.
+- Es solo la animación: el ritmo, las ventanas para tocar y los puntos no cambian.
+- Se ajusta con `BAJADA`, las `HAMACA_*` y `BRAZO_SUELTO`, arriba de `main.gd`.
