@@ -458,3 +458,12 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
 - No hay bichos ni cocodrilo cerca de un agarre largo.
 - Chances de los eventos: tambores 25 %; estampida, agarre largo, tormenta y apagón 18,75 % cada uno.
   Sale al azar como los demás (v1.5.2). Con PRIMER_EVENTO_LARGO = true el primer evento es siempre este, para probarlo.
+
+## Pausa (v1.7.1)
+- Mientras jugás, **Esc** (o **Start** en el joystick) pausa al instante.
+- También se pausa sola cuando el juego deja de estar a la vista: otra pestaña, navegador minimizado u otra ventana encima.
+- En pausa se congela todo: el balanceo, la música, los bichos y el cocodrilo. Nada avanza, así que al volver los cachetazos y el agarre largo siguen en su tiempo.
+- Para seguir: Esc, Enter, Espacio o una flecha. Antes de seguir hay una cuenta 3, 2, 1 al ritmo de la música.
+- Si pausaste sosteniendo un Agarre Largo, se sigue apretando (y manteniendo) esa misma flecha.
+- En el menú, al perder y en la pantalla del tag no hay pausa: Esc hace lo de siempre.
+- Prueba sin jugar: `-- --autoplay --ritmo --pausas` (12 pausas) y `-- --autoplay --largo --pausa-largo`.

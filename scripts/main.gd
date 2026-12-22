@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.7"
+const VERSION := "1.7.1"
 
 # --- Ritmo y dificultad (valores para ir ajustando probando) ---
 const BPM_INICIO := 80.0
@@ -185,6 +185,7 @@ var tienda_abierta := false
 var tienda: Control
 # Ranking global (scripts/ranking.gd): tag de 3 letras al hacer récord.
 var ranking: Ranking
+var pausa: Pausa  # Esc o perder el foco congelan la partida (v1.7.1)
 var tiempo_partida := 0.0  # segundos jugados (el ranking lo usa para descartar puntajes imposibles)
 var ingresando_tag := false
 var tag_letras: Array[int] = [0, 0, 0]  # posiciones en Ranking.ALFABETO
@@ -276,6 +277,9 @@ func _ready() -> void:
 	ranking = Ranking.new()
 	add_child(ranking)
 	ranking.envio_listo.connect(_tag_enviado)
+	ranking.process_mode = Node.PROCESS_MODE_ALWAYS  # que el top no quede trabado en una pausa
+	pausa = Pausa.new(self)
+	add_child(pausa)
 
 	momo = Momo.new()
 	add_child(momo)
@@ -314,7 +318,7 @@ func _ready() -> void:
 	z_inicio = momo.position.z
 	_cam_z = momo.position.z
 	_actualizar_camara(1.0)
-	lbl_centro.text = "MOMO EL GIBÓN\n\nTocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\n\nRécord: %d puntos (%d m)" % [int(mejor), int(mejor_distancia)]
+	lbl_centro.text = "MOMO EL GIBÓN\n\nTocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\nEsc: pausa\n\nRécord: %d puntos (%d m)" % [int(mejor), int(mejor_distancia)]
 	if ranking.activo() and not autoplay:
 		ranking.cargar_top()
 	if autoplay:
@@ -417,6 +421,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cachetazo(1)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER]:
 		_toque(0)
+
+
+## La pausa (Esc o perder el foco) solo vale mientras jugás.
+func se_puede_pausar() -> bool:
+	return estado == Estado.BALANCEO
 
 
 func _toque(lado: int) -> void:
@@ -1064,8 +1073,8 @@ func _anunciar_estampida() -> void:
 	_sacar_bichos_hasta(estampida_hasta)
 	# Aviso bien fuerte: manada de monos de un lado y del otro.
 	musica.efecto("orangutan", 1.0, -0.8)
-	get_tree().create_timer(0.5).timeout.connect(func(): musica.efecto("orangutan_b", 1.0, 0.8))
-	get_tree().create_timer(1.1).timeout.connect(func(): musica.efecto("chiflido", 0.8, -0.6))
+	get_tree().create_timer(0.5, false).timeout.connect(func(): musica.efecto("orangutan_b", 1.0, 0.8))
+	get_tree().create_timer(1.1, false).timeout.connect(func(): musica.efecto("chiflido", 0.8, -0.6))
 	_feedback("¡SE VIENE UNA\nESTAMPIDA DE MONOS!", Color(1.0, 0.65, 0.25), 2.0)
 
 
@@ -1103,8 +1112,8 @@ func controles_invertidos() -> bool:
 func _anunciar_tambores() -> void:
 	tambores_desde = agarres_total
 	for k in 3:
-		get_tree().create_timer(0.07 * k).timeout.connect(func(): musica.efecto("redoble", 0.7, 0.0))
-	get_tree().create_timer(0.3).timeout.connect(func(): musica.efecto("tambor_guia", 0.9, 0.0))
+		get_tree().create_timer(0.07 * k, false).timeout.connect(func(): musica.efecto("redoble", 0.7, 0.0))
+	get_tree().create_timer(0.3, false).timeout.connect(func(): musica.efecto("tambor_guia", 0.9, 0.0))
 	_feedback("Se viene...\n¡RITMO DE TAMBORES!", Color(1.0, 0.8, 0.5), 2.0)
 
 
@@ -1141,7 +1150,7 @@ func _actualizar_evento(delta: float) -> void:
 					rayo_pendiente = false
 					rayo_t = 0.3
 					flash_cuadros = 2
-					get_tree().create_timer(rng.randf_range(0.2, 0.6)).timeout.connect(func():
+					get_tree().create_timer(rng.randf_range(0.2, 0.6), false).timeout.connect(func():
 						sfx.play("trueno", rng.randf_range(0.85, 1.1))
 						sacudida = 1.0)
 			if rayo_t > 0.0:
@@ -1842,8 +1851,8 @@ func _cachetazo(lado: int) -> void:
 		var nota := musica.nota_cachetazo()
 		sfx.play("slap", pow(2.0, (nota - 57) / 12.0), 3.0)
 		var nota_plop := nota + (19 if racha >= RACHA_MEDIA else 12)  # quinta/octava arriba
-		get_tree().create_timer(0.05).timeout.connect(func(): sfx.play("plop", pow(2.0, (nota_plop - 69) / 12.0), -5.0))
-		get_tree().create_timer(0.14).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10), -6.0))
+		get_tree().create_timer(0.05, false).timeout.connect(func(): sfx.play("plop", pow(2.0, (nota_plop - 69) / 12.0), -5.0))
+		get_tree().create_timer(0.14, false).timeout.connect(func(): sfx.play("risa", 1.0 + 0.05 * mini(combo, 10), -6.0))
 		var perfecto := absf(c.restante) <= ventana_perfecto()
 		if log_ritmo:
 			var tm := musica.tiempo_en(_pulso_juego())
@@ -2937,6 +2946,74 @@ func _modo_prueba() -> void:
 			img.save_png(ruta)
 			print("Captura: ", ProjectSettings.globalize_path(ruta), "  distancia: %d m  bpm: %d" % [int(distancia), int(bpm)]))
 	get_tree().create_timer(1.0).timeout.connect(_arrancar)
+	if "--pausas" in OS.get_cmdline_user_args():
+		_probar_pausas()
+	if "--pausa-largo" in OS.get_cmdline_user_args():
+		_probar_pausa_largo()
+
+
+## --pausa-largo (con --largo): pausa sosteniendo un Agarre Largo y prueba que
+## Enter solo no siga, que sí siga al apretar la flecha y que el vuelo salga bien.
+func _probar_pausa_largo() -> void:
+	while not sosteniendo:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.1).timeout
+	tecla_largo = "mano_izq"  # el autoplay no aprieta teclas: se simula que la tiene apretada
+	_tecla_prueba(KEY_ESCAPE)
+	await get_tree().create_timer(0.5).timeout
+	var t_pausa := t
+	print("LARGO PAUSA: pausado=%s sosteniendo=%s t=%.3f" % [get_tree().paused, sosteniendo, t])
+	_tecla_prueba(KEY_ENTER)
+	await get_tree().create_timer(0.5).timeout
+	print("LARGO ENTER SIN FLECHA: contando=%s (tiene que ser false)" % (pausa.cuenta > 0.0))
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_LEFT
+	ev.physical_keycode = KEY_LEFT
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await get_tree().create_timer(0.1).timeout
+	print("LARGO FLECHA: contando=%s t=%.3f (igual a %.3f)" % [pausa.cuenta > 0.0, t, t_pausa])
+	while get_tree().paused:
+		await get_tree().process_frame
+	while sosteniendo and estado == Estado.BALANCEO:
+		await get_tree().process_frame
+	await get_tree().create_timer(0.3).timeout
+	print("LARGO DESPUÉS: estado=%s volando=%s racha=%d motivo=%s" % [Estado.keys()[estado], volando, racha, motivo_fin if estado != Estado.BALANCEO else "-"])
+	var suelta := ev.duplicate()
+	suelta.pressed = false
+	Input.parse_input_event(suelta)
+
+
+## --pausas: aprieta Esc cada tanto en medio de la partida y vuelve con Esc o una
+## flecha, para ver que el pulso no avance en pausa y el ritmo siga igual.
+func _probar_pausas() -> void:
+	for i in 12:
+		await get_tree().create_timer(5.0 + rng.randf() * 3.0).timeout
+		_tecla_prueba(KEY_ESCAPE)
+		print("PAUSA: pulso %.3f  pausado=%s" % [pulso, get_tree().paused])
+		await get_tree().create_timer(1.0 + rng.randf()).timeout
+		print("EN PAUSA: pulso %.3f  pausado=%s" % [pulso, get_tree().paused])
+		if i == 0:
+			get_viewport().get_texture().get_image().save_png("user://captura_pausa.png")
+		_tecla_prueba(KEY_LEFT if i % 2 == 0 else KEY_ESCAPE)
+		await get_tree().create_timer(0.1).timeout
+		print("CONTANDO: pulso %.3f  pausado=%s" % [pulso, get_tree().paused])
+		if i == 0:
+			get_viewport().get_texture().get_image().save_png("user://captura_cuenta.png")
+		while get_tree().paused:
+			await get_tree().process_frame
+		print("SIGUE: pulso %.3f" % pulso)
+
+
+func _tecla_prueba(tecla: Key) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = tecla
+	ev.physical_keycode = tecla
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	var suelta := ev.duplicate()
+	suelta.pressed = false
+	Input.parse_input_event(suelta)
 
 
 # ---------------------------------------------------------------- Ranking global
