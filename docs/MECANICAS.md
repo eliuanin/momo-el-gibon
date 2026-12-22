@@ -172,7 +172,9 @@ récord. Se guarda en `user://ajustes.cfg`.
 
 - Desde racha 3 (`RACHA_PALPITO`), cada PERFECTO hace latir la pantalla: golpe de zoom
   y destello, más fuerte cuanto más larga la racha.
-- Desde racha 5 Momo deja una estela de chispas (más grandes desde racha 10).
+- **Brillo de Momo (v1.7.2):** con 10 PERFECTOS seguidos (`PERFECTOS_BRILLO`) le salen
+  chispas de la espalda. Es una racha aparte de la de la banana: un BIEN no corta la
+  banana, pero sí apaga el brillo (igual que un "casi", un toque errado o caerse).
 - El cartel de racha se pone dorado (5) y naranja (10) y salta en cada pálpito.
 
 ## Día y noche
@@ -227,12 +229,11 @@ las notas del acorde, dos octavas, y arriba de todo va y viene. Así se une con 
 **Racha:**
 - **3 (calentando):** pálpito de pantalla y el agarre tiene más rebote de piernas.
 - **5 (prendido fuego):** patadita para atrás al soltar la rama, el casco da un
-  latigazo en cada cambio, la estela de chispas es más grande y las luciérnagas laten
-  con el bombo.
+  latigazo en cada cambio y las luciérnagas laten con el bombo.
 - **10 (frenesí):** giro de cadera sobrado, piernas abiertas, el FOV abre de 75 a 81
   de a poco, líneas de velocidad en los bordes en cada PERFECTO y la marimba suena
   +3 dB.
-- **Al perder una racha de 5 o más:** el FOV vuelve a 75 en 0,4 s y la estela se corta seca.
+- **Al perder una racha de 5 o más:** el FOV vuelve a 75 en 0,4 s.
 
 ## Sonido del PERFECTO (versión 3)
 
@@ -453,8 +454,11 @@ La cápsula aparece recién cuando es la próxima rama (v1.5.1), para que no se 
   la rama; cuando se termina, es el tiempo de soltar ("¡SOLTÁ!").
 - Soltás en el tiempo: Momo pega un mortal por arriba de las ramas caídas al río y agarra la siguiente,
   que cae en el tiempo de siempre (cada rama hundida cuenta como un tiempo, el ritmo no se corta).
-- Soltar un poco antes (hasta medio tiempo) o un poco tarde: llega igual, pero se corta la racha (como un "casi").
+- Soltar a tiempo (hasta 0,22 s antes o después) mantiene la racha y suma uno. Es más generoso que
+  apretar, porque soltar justo cuesta más. El cartel "¡SOLTÁ!" aparece recién cuando ya se puede soltar.
+- Soltar antes de eso (hasta medio tiempo): llega igual, pero se corta la racha (como un "casi").
 - Soltar mucho antes, o no soltar: Momo se cae.
+- Si apretás la otra flecha justo al soltar (primera mitad del vuelo), no pasa nada: no corta la racha.
 - No hay bichos ni cocodrilo cerca de un agarre largo.
 - Chances de los eventos: tambores 25 %; estampida, agarre largo, tormenta y apagón 18,75 % cada uno.
   Sale al azar como los demás (v1.5.2). Con PRIMER_EVENTO_LARGO = true el primer evento es siempre este, para probarlo.
