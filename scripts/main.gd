@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.13"
+const VERSION := "1.14"
 
 ## Reinicio de la economía: si la partida guardada de un jugador tiene un número
 ## menor, al abrir el juego se borran sus esmeraldas, lo comprado y el récord (una
@@ -257,8 +257,7 @@ var luciernagas: Array[Node3D] = []  # un MultiMesh de luciérnagas por tramo
 var _luciernagas_visibles := true
 
 var hud: Control
-var lbl_dist: Label
-var lbl_metros: Label
+var menu: Menu
 var lbl_combo: Label
 var lbl_centro: Label
 var lbl_feedback: Label
@@ -397,11 +396,6 @@ func _corrido(d: Vector2, dibujar: Callable) -> void:
 func cambio_de_controles() -> void:
 	btn_ruedita.position = pant - (Vector2(30, 30) if tactil.activo else Vector2(24, 24))
 	btn_ruedita.size = Vector2(26, 26) if tactil.activo else Vector2(20, 20)
-	if estado == Estado.INICIO:
-		var ayuda := "Tocá una flecha para arrancar\nFlechas: agarrar   A / D: cachetazo\nEsc: pausa"
-		if tactil.activo:
-			ayuda = "Tocá la pantalla para arrancar\nArriba: agarrar   Abajo: cachetazo"
-		lbl_centro.text = "MOMO EL GIBÓN\n\n%s\n\nRécord: %d puntos (%d m)" % [ayuda, int(mejor), int(mejor_distancia)]
 
 
 func _registrar_controles() -> void:
@@ -481,6 +475,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if btn_ruedita.visible:
 			_abrir_sonido(not panel_sonido.visible)
 		return
+	# Los botones del menú también andan con el mouse.
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and se_ve_el_menu():
+		if Tactil.BOTON_TIENDA.has_point(event.position - margen):
+			_abrir_tienda(true)
+		elif ranking.activo() and Tactil.BOTON_RANKING.has_point(event.position - margen):
+			_abrir_ranking(true)
+		return
 	if event.is_action_pressed("ranking") and ranking.activo() and estado in [Estado.INICIO, Estado.FIN] and not panel_sonido.visible:
 		_abrir_ranking(true)
 		return
@@ -504,6 +505,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cachetazo(1)
 	elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER]:
 		_toque(0)
+
+
+## El menú de inicio, sin la tienda, el ranking ni el sonido abiertos encima.
+func se_ve_el_menu() -> bool:
+	return estado == Estado.INICIO and not tienda_abierta and not ranking_abierto and not panel_sonido.visible
 
 
 ## La pausa (Esc o perder el foco) solo vale mientras jugás.
@@ -2325,19 +2331,6 @@ func _dibujar_version() -> void:
 	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(1, 1, 1, 0.7))
 
 
-## Aviso abajo en el menú: "APRETÁ T PARA ABRIR LA TIENDA", con brillo suave.
-func _dibujar_aviso_tienda() -> void:
-	var fuente := ThemeDB.fallback_font
-	var txt := "APRETÁ T PARA ABRIR LA TIENDA"
-	var tam := 10
-	var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
-	var p := Vector2(160.0 - w * 0.5, 226.0)
-	var brillo := 0.65 + 0.35 * sin(Time.get_ticks_msec() / 260.0)
-	hud.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 4, Color(0.02, 0.02, 0.02))
-	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(1.0, 0.9, 0.3).lerp(Color.WHITE, brillo - 0.65))
-	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(1.0, 0.95, 0.6, (brillo - 0.65) * 1.5))
-
-
 func _abrir_tienda(abrir: bool) -> void:
 	tienda_abierta = abrir
 	tienda.abrir(abrir)
@@ -2460,15 +2453,12 @@ func _crear_hud() -> void:
 	destello.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	destello.color = Color(1, 1, 1, 0)
 	hud.add_child(destello)
-	# Cartel de madera roto, con una liana, detrás de los puntos.
-	var cartel := Control.new()
-	cartel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cartel.size = Vector2(100, 44)
-	cartel.draw.connect(_dibujar_cartel.bind(cartel))
-	hud.add_child(cartel)
-	lbl_dist = _label(Vector2(9, 5), HORIZONTAL_ALIGNMENT_LEFT, 12)
-	lbl_metros = _label(Vector2(9, 20), HORIZONTAL_ALIGNMENT_LEFT, 9)
-	lbl_metros.label_settings.font_color = Color(1.0, 0.92, 0.7)
+	# Cartel de madera con los puntos y los metros.
+	hud.add_child(Cartel.new(self))
+	menu = Menu.new()
+	if ranking.activo():
+		menu.con_ranking()
+	hud.add_child(menu)
 	lbl_combo = _label(Vector2(6, 48), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_centro = _label(Vector2(0, 60), HORIZONTAL_ALIGNMENT_CENTER, 12)
 	lbl_feedback = _label(Vector2(0, 34), HORIZONTAL_ALIGNMENT_CENTER, 12)
@@ -2597,65 +2587,6 @@ func _guardar_ajustes() -> void:
 	cf.save("user://ajustes.cfg")
 
 
-## Tabla de madera rota (esquina partida abajo a la derecha), con vetas, dos clavos
-## y una liana que la cruza y cuelga con hojitas. Pixelada, como el resto del HUD.
-func _dibujar_cartel(c: Control) -> void:
-	var madera := Color(0.47, 0.29, 0.14)
-	var oscura := Color(0.27, 0.15, 0.07)
-	var clara := Color(0.6, 0.4, 0.2)
-	var tabla := PackedVector2Array([
-		Vector2(3, 3), Vector2(80, 2), Vector2(83, 10), Vector2(81, 22),
-		Vector2(76, 25), Vector2(78, 29), Vector2(71, 33), Vector2(64, 31),  # parte rota
-		Vector2(58, 36), Vector2(4, 35), Vector2(2, 20)])
-	var borde := PackedVector2Array()
-	for v in tabla:
-		borde.append(v + (v - Vector2(42, 19)).normalized() * 1.5)
-	c.draw_colored_polygon(borde, oscura)
-	c.draw_colored_polygon(tabla, madera)
-	# Tres tablones de tonos un poco distintos, separados por juntas oscuras.
-	var tonos := [Color(0.5, 0.31, 0.15), Color(0.44, 0.27, 0.13), Color(0.49, 0.3, 0.16)]
-	var juntas := [3, 13, 24, 36]
-	for k in 3:
-		var y0: int = juntas[k] + 1
-		var y1: int = juntas[k + 1]
-		var ancho := 79 if k < 2 else 56
-		c.draw_rect(Rect2(4, y0, ancho, y1 - y0), tonos[k])
-		c.draw_line(Vector2(4, y0), Vector2(4 + ancho, y0), clara, 1.0)  # canto con luz
-		# Vetas cortas y nudos en cada tablón.
-		var r := RandomNumberGenerator.new()
-		r.seed = 31 + k
-		for v in 5:
-			var vx := r.randf_range(6, ancho - 10)
-			var vy := r.randf_range(y0 + 2, y1 - 2)
-			c.draw_line(Vector2(vx, vy).floor(), Vector2(vx + r.randf_range(8, 18), vy + r.randf_range(-1, 1)).floor(), oscura * Color(1, 1, 1, 0.7), 1.0)
-		var nudo := Vector2(r.randf_range(20, ancho - 6), (y0 + y1) / 2.0).floor()
-		c.draw_rect(Rect2(nudo, Vector2(3, 2)), oscura)
-		c.draw_rect(Rect2(nudo + Vector2(-1, 0), Vector2(1, 2)), clara)
-	for y in [13, 24]:
-		c.draw_line(Vector2(3, y), Vector2(81, y + (1 if y == 24 else 0)), oscura, 2.0)
-	# Grietas de la madera.
-	c.draw_polyline(PackedVector2Array([Vector2(30, 14), Vector2(34, 18), Vector2(33, 21)]), oscura, 1.0)
-	c.draw_polyline(PackedVector2Array([Vector2(48, 36), Vector2(50, 31), Vector2(47, 28)]), oscura, 1.0)
-	# Grieta de la rotura.
-	c.draw_polyline(PackedVector2Array([Vector2(71, 33), Vector2(68, 27), Vector2(72, 22), Vector2(69, 16)]), oscura, 1.0)
-	# Clavos.
-	for p in [Vector2(7, 8), Vector2(76, 7)]:
-		c.draw_rect(Rect2(p, Vector2(2, 2)), Color(0.75, 0.75, 0.7))
-	# Liana: cruza la tabla en diagonal, cuelga por la izquierda y tiene hojitas.
-	var verde := Color(0.25, 0.6, 0.2)
-	var verde_osc := Color(0.12, 0.35, 0.1)
-	var liana := PackedVector2Array([Vector2(0, 4), Vector2(20, 8), Vector2(44, 5), Vector2(62, 9), Vector2(92, 2)])
-	c.draw_polyline(liana, verde_osc, 3.0)
-	c.draw_polyline(liana, verde, 1.0)
-	var cuelga := PackedVector2Array([Vector2(3, 3), Vector2(1, 14), Vector2(3, 26), Vector2(1, 40)])
-	c.draw_polyline(cuelga, verde_osc, 3.0)
-	c.draw_polyline(cuelga, verde, 1.0)
-	for h in [[Vector2(20, 8), 1.0], [Vector2(54, 7), -1.0], [Vector2(2, 18), 1.0], [Vector2(2, 34), -1.0]]:
-		var p: Vector2 = h[0]
-		var sx: float = h[1]
-		c.draw_colored_polygon(PackedVector2Array([p, p + Vector2(5 * sx, -3), p + Vector2(7 * sx, 1)]), verde)
-
-
 func _label(pos: Vector2, align: HorizontalAlignment, size: int) -> Label:
 	var l := Label.new()
 	var ls := LabelSettings.new()
@@ -2682,8 +2613,7 @@ func _feedback(texto: String, color: Color, dur := 0.6, menor := false) -> void:
 
 
 func _actualizar_hud(delta: float) -> void:
-	lbl_dist.text = "%d pts" % int(puntaje)
-	lbl_metros.text = "%d m" % int(distancia)
+	menu.animar(se_ve_el_menu(), tactil.activo)
 	lbl_combo.text = ("Combo %d  x%d" % [combo, multiplicador()]) if combo > 0 else ""
 	if not textos.is_empty():
 		for tx in textos:
@@ -2742,12 +2672,10 @@ func _dibujar_hud() -> void:
 	if estado == Estado.INICIO or estado == Estado.FIN:
 		_corrido(Vector2(pant.x - 320.0, 0), _dibujar_contador_esmeraldas)
 		_corrido(Vector2(0, pant.y - 240.0), _dibujar_version)
-		if tactil.activo:
+		if se_ve_el_menu():
+			_corrido(margen, menu.dibujar.bind(hud, tactil.activo, ranking.activo()))
+		elif tactil.activo:
 			_corrido(margen, tactil.dibujar_menu.bind(hud))
-		elif estado == Estado.INICIO and not tienda_abierta and not ranking_abierto:
-			_corrido(margen, _dibujar_aviso_tienda)
-			if ranking.activo():
-				_corrido(margen, _dibujar_aviso_ranking)
 		if ingresando_tag:
 			_corrido(margen, _dibujar_tag)
 	if estado != Estado.BALANCEO:
@@ -3280,17 +3208,6 @@ func _dibujar_tag() -> void:
 			col = Color(1.0, 0.45, 0.35) if tag_mensaje_error else amarillo
 		hud.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
 		hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, col)
-
-
-## Aviso en el menú, arriba del de la tienda.
-func _dibujar_aviso_ranking() -> void:
-	var fuente := ThemeDB.fallback_font
-	var txt := "R: RANKING GLOBAL"
-	var tam := 9
-	var w := fuente.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
-	var p := Vector2(160.0 - w * 0.5, 212.0)
-	hud.draw_string_outline(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, 3, Color(0.02, 0.02, 0.02))
-	hud.draw_string(fuente, p, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, tam, Color(0.75, 0.95, 1.0))
 
 
 func _abrir_ranking(abrir: bool) -> void:
