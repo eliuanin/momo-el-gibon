@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.14"
+const VERSION := "1.15"
 
 ## Reinicio de la economía: si la partida guardada de un jugador tiene un número
 ## menor, al abrir el juego se borran sus esmeraldas, lo comprado y el récord (una
@@ -2075,7 +2075,7 @@ func _dibujar_textos() -> void:
 		hud.draw_string(fuente, p, tx.texto, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, col)
 
 
-## Anillo rojo que se cierra sobre cada bicho que asoma, con la tecla al costado.
+## Hojas rojas que se cierran sobre cada bicho que asoma, con la tecla al costado.
 func _dibujar_anillos_bichos() -> void:
 	var fuente := ThemeDB.fallback_font
 	# Si hay dos cocodrilos seguidos, el cartel grande es solo del más cercano.
@@ -2137,7 +2137,8 @@ func _dibujar_anillos_bichos() -> void:
 			hud.draw_arc(centro, radio + 2.5, 0.0, TAU, 20, Color(COCO_ROJO, titila), 2.0)
 			hud.draw_arc(centro, radio, 0.0, TAU, 20, COCO_VERDE, 3.0)
 		else:
-			hud.draw_arc(centro, radio, 0.0, TAU, 20, rojo, 2.0)
+			Hojas.dibujar(hud, centro, radio, r, b.lado, Hojas.ROJO, HOJA_BICHO)
+			hud.draw_arc(centro, 5.0, 0.0, TAU, 16, Color.WHITE, 1.0)  # el blanco, siempre arriba de las hojas
 		if tactil.activo:  # flechita para abajo: se cachetea tocando abajo
 			var fp := centro + Vector2(19.0 * b.lado, 0.0)
 			hud.draw_colored_polygon(PackedVector2Array([fp + Vector2(-7, -5), fp + Vector2(7, -5), fp + Vector2(0, 7)]), Color(0.02, 0.02, 0.08))
@@ -2146,7 +2147,8 @@ func _dibujar_anillos_bichos() -> void:
 		var letra := "A" if b.lado < 0 else "D"
 		var lp := centro + Vector2(16.0 * b.lado - 4.0, 4.0)
 		hud.draw_string_outline(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, 3, Color(0.02, 0.02, 0.08))
-		hud.draw_string(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, rojo)
+		# Blanca sobre las hojas rojas: en rojo no se leía.
+		hud.draw_string(fuente, lp, letra, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, rojo if b.es_coco() else Color.WHITE)
 
 
 const COCO_VERDE := Color(0.45, 1.0, 0.35)  # #73FF59
@@ -2665,7 +2667,12 @@ func _dibujar_lineas_velocidad() -> void:
 		hud.draw_line(desde, borde.floor(), col, 2.0 if i % 3 == 0 else 1.0)
 
 
-## Anillo que se cierra sobre la próxima rama (celeste = izquierda, naranja = derecha).
+# Largo y ancho de cada hoja de la corona, en píxeles.
+const HOJA_RAMA := Vector2(18, 13)
+const HOJA_BICHO := Vector2(20, 14)
+
+
+## Corona de hojas que se cierra sobre la próxima rama (celeste = izquierda, naranja = derecha).
 func _dibujar_hud() -> void:
 	_dibujar_textos()
 	_dibujar_gemas()
@@ -2704,16 +2711,22 @@ func _dibujar_hud() -> void:
 	if prox.largo > 0:
 		_dibujar_nota_larga(centro, tecla, color, prox.largo)
 	else:
+		var radio := lerpf(28.0, radio_objetivo, r)
+		if evento == Evento.TAMBORES:
+			# Acá el anillo fino: la corona asomaría por afuera de las hojas que lo tapan.
+			hud.draw_arc(centro, radio, 0.0, TAU, 20, color, 2.0)
+		else:
+			Hojas.dibujar(hud, centro, radio, r, tecla, Hojas.CELESTE if tecla < 0 else Hojas.NARANJA, HOJA_RAMA)
 		hud.draw_arc(centro, radio_objetivo, 0.0, TAU, 16, Color.WHITE, 1.0)
-		hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r), 0.0, TAU, 20, color, 2.0)
 	# Ícono de la tecla al costado de la rama, apuntando hacia la tecla.
-	var ic := centro + Vector2(14.0 * prox.lado, -12.0)
-	var s := 4.0
-	var tri := PackedVector2Array([
-		ic + Vector2(s * tecla, 0), ic + Vector2(-s * tecla, -s), ic + Vector2(-s * tecla, s)])
-	hud.draw_colored_polygon(tri, color)
+	# Con borde oscuro, para que no se pierda arriba de las hojas del mismo color.
+	var ic := centro + Vector2(16.0 * prox.lado, 0.0)
+	for capa: Array in [[7.0, Hojas.BORDE], [5.0, color]]:
+		var s: float = capa[0]
+		hud.draw_colored_polygon(PackedVector2Array([
+			ic + Vector2(s * tecla, 0), ic + Vector2(-s * tecla, -s), ic + Vector2(-s * tecla, s)]), capa[1])
 	if tecla != prox.lado:
-		hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r) + 3.0, 0.0, TAU, 20, Color(color, 0.5), 1.0)
+		hud.draw_arc(centro, lerpf(28.0, radio_objetivo, r) + HOJA_RAMA.x + 8.0, 0.0, TAU, 20, Color(color, 0.5), 1.0)
 	if evento == Evento.TAMBORES:
 		_dibujar_hojas_tapan(centro)
 
