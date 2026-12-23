@@ -14,6 +14,14 @@ signal envio_listo  # terminó un envío: mirar `estado_envio`, `mi_posicion`, `
 const PROYECTO := "momo-ranking"
 const COLECCION := "puntajes"
 const CANTIDAD_TOP := 10
+## Reset del ranking: solo cuentan los puntajes guardados desde esta versión del
+## juego. Los viejos siguen en la base (las reglas no dejan borrar), pero no se
+## muestran ni cuentan para el puesto. Para otro reset: poner acá la versión nueva.
+const TEMPORADA_DESDE := "1.16.1"
+## Cuántos puntajes se piden para armar el top (los viejos se descartan acá).
+const PEDIR_PARA_TOP := 100
+## Tope para contar cuántos hay arriba tuyo; si se llega, el puesto queda sin saber.
+const PEDIR_PARA_PUESTO := 1000
 const LARGO_TAG := 3
 const ALFABETO := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 ## Tags que no se aceptan (las reglas de la base tienen la misma lista).
@@ -71,7 +79,7 @@ func cargar_top() -> void:
 	var consulta := {"structuredQuery": {
 		"from": [{"collectionId": COLECCION}],
 		"orderBy": [{"field": {"fieldPath": "puntaje"}, "direction": "DESCENDING"}],
-		"limit": CANTIDAD_TOP}}
+		"limit": PEDIR_PARA_TOP}}
 	_pedir(":runQuery", consulta, func(ok: bool, datos: Variant) -> void:
 		if not ok or not datos is Array:
 			estado_top = Estado.ERROR
@@ -79,8 +87,12 @@ func cargar_top() -> void:
 			return
 		var lista: Array[Dictionary] = []
 		for fila in datos:
+			if lista.size() >= CANTIDAD_TOP:
+				break
 			if fila is Dictionary and fila.has("document"):
-				lista.append(_leer_documento(fila.document))
+				var entrada := _leer_documento(fila.document)
+				if es_de_temporada(entrada.version):
+					lista.append(entrada)
 		top = lista
 		estado_top = Estado.LISTO
 		top_listo.emit())
@@ -126,20 +138,28 @@ func enviar(tag: String, puntaje: int, distancia: int, agarres: int, segundos: i
 				envio_listo.emit(), HTTPClient.METHOD_GET))
 
 
-## Cuántos puntajes hay más altos que el mío: ese +1 es mi puesto.
+## Cuántos puntajes de esta temporada hay más altos que el mío: ese +1 es mi
+## puesto. Se trae solo la versión de cada uno para separar los viejos.
 func _buscar_posicion(puntaje: int) -> void:
-	var consulta := {"structuredAggregationQuery": {
-		"structuredQuery": {
-			"from": [{"collectionId": COLECCION}],
-			"where": {"fieldFilter": {"field": {"fieldPath": "puntaje"}, "op": "GREATER_THAN",
-				"value": {"integerValue": str(puntaje)}}}},
-		"aggregations": [{"alias": "n", "count": {}}]}}
-	_pedir(":runAggregationQuery", consulta, func(ok: bool, datos: Variant) -> void:
+	var consulta := {"structuredQuery": {
+		"from": [{"collectionId": COLECCION}],
+		"select": {"fields": [{"fieldPath": "version"}]},
+		"where": {"fieldFilter": {"field": {"fieldPath": "puntaje"}, "op": "GREATER_THAN",
+			"value": {"integerValue": str(puntaje)}}},
+		"orderBy": [{"field": {"fieldPath": "puntaje"}, "direction": "DESCENDING"}],
+		"limit": PEDIR_PARA_PUESTO}}
+	_pedir(":runQuery", consulta, func(ok: bool, datos: Variant) -> void:
 		mi_posicion = 0
-		if ok and datos is Array and datos.size() > 0 and datos[0] is Dictionary:
-			var n = datos[0].get("result", {}).get("aggregateFields", {}).get("n", {}).get("integerValue", "")
-			if str(n).is_valid_int():
-				mi_posicion = int(n) + 1
+		if ok and datos is Array:
+			var arriba := 0
+			var leidos := 0
+			for fila in datos:
+				if fila is Dictionary and fila.has("document"):
+					leidos += 1
+					if es_de_temporada(_leer_documento(fila.document).version):
+						arriba += 1
+			if leidos < PEDIR_PARA_PUESTO:
+				mi_posicion = arriba + 1
 		estado_envio = Estado.LISTO
 		estado_top = Estado.NADA
 		cargar_top()
@@ -153,7 +173,20 @@ func _leer_documento(doc: Dictionary) -> Dictionary:
 		"tag": str(f.get("tag", {}).get("stringValue", "???")),
 		"puntaje": int(f.get("puntaje", {}).get("integerValue", "0")),
 		"distancia": int(f.get("distancia", {}).get("integerValue", "0")),
+		"version": str(f.get("version", {}).get("stringValue", "")),
 	}
+
+
+## ¿El puntaje se guardó con TEMPORADA_DESDE o una versión más nueva?
+static func es_de_temporada(version: String) -> bool:
+	var a := version.split(".")
+	var b := TEMPORADA_DESDE.split(".")
+	for i in maxi(a.size(), b.size()):
+		var x := int(a[i]) if i < a.size() and a[i].is_valid_int() else 0
+		var y := int(b[i]) if i < b.size() and b[i].is_valid_int() else 0
+		if x != y:
+			return x > y
+	return true
 
 
 func _id_nuevo() -> String:

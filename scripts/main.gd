@@ -10,7 +10,7 @@ enum Estado { INICIO, BALANCEO, CAYENDO, FIN }
 ## Versión del juego: se ve chiquita abajo a la izquierda antes de arrancar y al
 ## perder. Cambios grandes suben el del medio (1.5 → 1.6); parches chicos, el último
 ## (1.5 → 1.5.1 → 1.5.2).
-const VERSION := "1.16"
+const VERSION := "1.16.1"
 
 ## Reinicio de la economía: si la partida guardada de un jugador tiene un número
 ## menor, al abrir el juego se borran sus esmeraldas, lo comprado y el récord (una
