@@ -532,7 +532,8 @@ Es el mismo juego y el mismo código que en la compu: `scripts/tactil.gd` convie
 - Para ver la pantalla de celular en la compu: `-- --celular`, cambiando el tamaño de la ventana.
 
 ## Menú de inicio (v1.14)
-- Título MOMO en letras color banana y un cartel de madera con las teclas dibujadas: ← (celeste) y → (naranja) para agarrar, A y D (rojas) para el cachetazo. Son los mismos colores que en el juego. En el celular muestra las mitades de la pantalla.
-- Tienda y ranking son botones de madera: andan con T / R, con el mouse y con el dedo.
-- El cartel de arriba a la izquierda es de tablas con vetas y clavos, colgado de dos sogas. En el menú muestra tu récord; jugando, los puntos y los metros.
-- Está en `scripts/menu.gd`; la madera la pinta `scripts/madera.gd` y la letra pixelada es `scripts/letras.gd`.
+- Título MOMO y un cartel con las teclas: ← (celeste) y → (naranja) para agarrar, A y D (rojas) para el cachetazo. Son los mismos colores que en el juego. En el celular muestra las mitades de la pantalla.
+- **Los carteles son modelos 3D con el look PS1**, no dibujos: tablas con la corteza de los árboles, lianas y hojas de la selva, y el título del color de la cresta de Momo. Reciben la misma luz que la selva. Lo único plano son los textos y las flechas.
+- Tienda y ranking son botones: andan con T / R, con el mouse y con el dedo.
+- El cartel de arriba a la izquierda usa las mismas tablas. En el menú muestra tu récord; jugando, los puntos y los metros.
+- Está en `scripts/menu.gd` y `scripts/cartel.gd`; las piezas 3D salen de `scripts/madera.gd` y la letra pixelada, de `scripts/letras.gd`.

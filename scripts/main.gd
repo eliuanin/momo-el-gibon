@@ -257,7 +257,7 @@ var luciernagas: Array[Node3D] = []  # un MultiMesh de luciérnagas por tramo
 var _luciernagas_visibles := true
 
 var hud: Control
-var cartel: Control
+var menu: Menu
 var lbl_combo: Label
 var lbl_centro: Label
 var lbl_feedback: Label
@@ -2454,11 +2454,11 @@ func _crear_hud() -> void:
 	destello.color = Color(1, 1, 1, 0)
 	hud.add_child(destello)
 	# Cartel de madera con los puntos y los metros.
-	cartel = Control.new()
-	cartel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	cartel.size = Vector2(100, 48)
-	cartel.draw.connect(_dibujar_cartel)
-	hud.add_child(cartel)
+	hud.add_child(Cartel.new(self))
+	menu = Menu.new()
+	if ranking.activo():
+		menu.con_ranking()
+	hud.add_child(menu)
 	lbl_combo = _label(Vector2(6, 48), HORIZONTAL_ALIGNMENT_RIGHT, 10)
 	lbl_centro = _label(Vector2(0, 60), HORIZONTAL_ALIGNMENT_CENTER, 12)
 	lbl_feedback = _label(Vector2(0, 34), HORIZONTAL_ALIGNMENT_CENTER, 12)
@@ -2587,23 +2587,6 @@ func _guardar_ajustes() -> void:
 	cf.save("user://ajustes.cfg")
 
 
-## Cartel colgado de dos sogas, con hojas en las esquinas: puntos grandes y metros abajo.
-## En el menú muestra el récord.
-func _dibujar_cartel() -> void:
-	var en_menu := estado == Estado.INICIO
-	Madera.soga(cartel, 14, 0, 8)
-	Madera.soga(cartel, 74, 0, 8)
-	cartel.draw_texture(Madera.tabla(88, 38, 2, 3), Vector2(3, 6))
-	Madera.hoja(cartel, Vector2(88, 40), Vector2(0.75, 0.6), 9.0)
-	Madera.hoja(cartel, Vector2(86, 41), Vector2(-0.35, 0.9), 7.0)
-	Madera.hoja(cartel, Vector2(5, 9), Vector2(-0.3, 0.95), 8.0)
-	var puntos := str(int(mejor if en_menu else puntaje))
-	var x := Letras.dibujar(cartel, puntos, Vector2(13, 9), Color.WHITE, 2)
-	if x < 68.0:
-		Letras.dibujar(cartel, "PTS", Vector2(x + 4, 16), Menu.AMARILLO)
-	Letras.dibujar(cartel, "TU RÉCORD" if en_menu else "%d M" % int(distancia), Vector2(13, 31), Menu.CREMA)
-
-
 func _label(pos: Vector2, align: HorizontalAlignment, size: int) -> Label:
 	var l := Label.new()
 	var ls := LabelSettings.new()
@@ -2630,7 +2613,7 @@ func _feedback(texto: String, color: Color, dur := 0.6, menor := false) -> void:
 
 
 func _actualizar_hud(delta: float) -> void:
-	cartel.queue_redraw()
+	menu.animar(se_ve_el_menu(), tactil.activo)
 	lbl_combo.text = ("Combo %d  x%d" % [combo, multiplicador()]) if combo > 0 else ""
 	if not textos.is_empty():
 		for tx in textos:
@@ -2690,7 +2673,7 @@ func _dibujar_hud() -> void:
 		_corrido(Vector2(pant.x - 320.0, 0), _dibujar_contador_esmeraldas)
 		_corrido(Vector2(0, pant.y - 240.0), _dibujar_version)
 		if se_ve_el_menu():
-			_corrido(margen, Menu.dibujar.bind(hud, tactil.activo, ranking.activo()))
+			_corrido(margen, menu.dibujar.bind(hud, tactil.activo, ranking.activo()))
 		elif tactil.activo:
 			_corrido(margen, tactil.dibujar_menu.bind(hud))
 		if ingresando_tag:
