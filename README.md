@@ -33,9 +33,9 @@ Momo, una cría de gibón con una banana atada en la cabeza, cruza la selva colg
 
 **En el celular** (el mismo juego y el mismo link): tocá **arriba** a la izquierda o a la derecha para agarrar, y **abajo** a la izquierda o a la derecha para cachetear. La pausa es el botón de arriba al centro.
 
-Antes de que salga un bicho se sacuden las hojas del tocón de ese lado y el bicho se asoma: el anillo arranca ahí. Cuando el anillo rojo toca el circulito blanco, cacheteá con A o D. Cada bicho suma al combo, y cada 2 bichos seguidos sube el multiplicador de puntos (x1, x2, x3…). Un cachetazo al aire corta el combo. **Ojo con el panal de abejas** (anillo a rayas amarillas y negras con un "NO", y suena un zumbido): no hay que cachetearlo; si le pegás, perdés el combo y te persiguen las abejas. Dejarlo pasar no cuenta como bicho perdido. Si dejás pasar 3 bichos seguidos, perdés 50 puntos.
+Antes de que salga un bicho se sacuden las hojas del tocón de ese lado y el bicho se asoma: las hojas rojas arrancan ahí. Cuando las puntas tocan el circulito blanco, cacheteá con A o D. Cada bicho suma al combo, y cada 2 bichos seguidos sube el multiplicador de puntos (x1, x2, x3…). Un cachetazo al aire corta el combo. **Ojo con el panal de abejas** (anillo a rayas amarillas y negras con un "NO", y suena un zumbido): no hay que cachetearlo; si le pegás, perdés el combo y te persiguen las abejas. Dejarlo pasar no cuenta como bicho perdido. Si dejás pasar 3 bichos seguidos, perdés 50 puntos.
 
-Se juega con **toques**, nunca manteniendo. Momo se balancea solo; vos marcás cuándo agarrar la próxima rama: cuando el anillo de color toca el circulito blanco. Las ramas no siempre alternan: tocá la flecha del lado de la rama. Si te adelantás o usás la mano equivocada y venías en racha, perdés la racha; si no venías en racha o lo hacés dos ramas seguidas, Momo se cae. Si llegás tarde, también se cae.
+Se juega con **toques**, nunca manteniendo. Momo se balancea solo; vos marcás cuándo agarrar la próxima rama: cuando las hojas de color tocan el circulito blanco. Las ramas no siempre alternan: tocá la flecha del lado de la rama. Si te adelantás o usás la mano equivocada y venías en racha, perdés la racha; si no venías en racha o lo hacés dos ramas seguidas, Momo se cae. Si llegás tarde, también se cae.
 
 ## Qué hay hasta ahora
 
