@@ -205,6 +205,7 @@ func _process(delta: float) -> void:
 
 # ---------------------------------------------------------------- Dibujo
 
+## Los botones al perder y en el tag (los del inicio los dibuja menu.gd).
 func dibujar_menu(ci: CanvasItem) -> void:
 	if juego.tienda_abierta or juego.ranking_abierto or juego.panel_sonido.visible:
 		return
@@ -214,10 +215,6 @@ func dibujar_menu(ci: CanvasItem) -> void:
 	elif juego.estado == juego.Estado.FIN:
 		if juego.ranking.activo():
 			boton(ci, BOTON_RANKING_FIN, "RANKING")
-	else:
-		boton(ci, BOTON_TIENDA, "TIENDA", Color(0.16, 0.45, 0.2))
-		if juego.ranking.activo():
-			boton(ci, BOTON_RANKING, "RANKING")
 
 
 func dibujar_ranking(ci: CanvasItem) -> void:

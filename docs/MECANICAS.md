@@ -530,3 +530,9 @@ Es el mismo juego y el mismo código que en la compu: `scripts/tactil.gd` convie
 - **Música (v1.13):** en el celular los sonidos los mezcla el navegador (`scripts/audio_web.gd`) y el juego solo agenda qué suena y cuándo. Mezclada por Godot se cortaba cada vez que un cuadro tardaba. Son los mismos sonidos, volúmenes y ritmo; un sonido o capa nueva se agrega en `musica.gd` o `sfx.gd` como siempre.
 - Para aliviarlo, en el celular la selva se dibuja hasta 50 m (`VISTA_CELULAR`). Las ramas y los eventos se generan igual que en la compu.
 - Para ver la pantalla de celular en la compu: `-- --celular`, cambiando el tamaño de la ventana.
+
+## Menú de inicio (v1.14)
+- Título MOMO en letras color banana y un cartel de madera con las teclas dibujadas: ← (celeste) y → (naranja) para agarrar, A y D (rojas) para el cachetazo. Son los mismos colores que en el juego. En el celular muestra las mitades de la pantalla.
+- Tienda y ranking son botones de madera: andan con T / R, con el mouse y con el dedo.
+- El cartel de arriba a la izquierda es de tablas con vetas y clavos, colgado de dos sogas. En el menú muestra tu récord; jugando, los puntos y los metros.
+- Está en `scripts/menu.gd`; la madera la pinta `scripts/madera.gd` y la letra pixelada es `scripts/letras.gd`.
